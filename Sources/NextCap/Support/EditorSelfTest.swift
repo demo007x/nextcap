@@ -1,0 +1,651 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Vorssaint
+// Standalone self-test: exercises the in-place editor headlessly — the
+// strip's real layout, key handling, clipboard round-trip, undo/redo, export
+// purity and the window rules — writing one [PASS]/[FAIL] line per check to
+// selftest_results.log. Enabled with NEXTCAP_SELFTEST=1, which runs it in
+// a home of its own (see DebugHooks); the process exits 0 when every check
+// passed and 1 otherwise.
+
+import AppKit
+import Carbon.HIToolbox
+import CoreGraphics
+import Foundation
+import ImageIO
+
+@MainActor
+enum EditorSelfTest {
+    private static var failures = 0
+    nonisolated private static let logURL = URL(fileURLWithPath: "selftest_results.log")
+
+    /// 结果直写文件：GUI 进程的 stdout 经 shell 重定向不可靠。
+    private static let stampFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.timeStyle = .medium
+        formatter.dateStyle = .none
+        return formatter
+    }()
+
+    private static func log(_ line: String) {
+        print(line)
+        fflush(stdout)
+        let stamped = "\(stampFormatter.string(from: Date()))  \(line)\n"
+        if let handle = try? FileHandle(forWritingTo: logURL) {
+            defer { try? handle.close() }
+            _ = try? handle.seekToEnd()
+            try? handle.write(contentsOf: Data(stamped.utf8))
+        } else {
+            try? stamped.write(to: logURL, atomically: true, encoding: .utf8)
+        }
+    }
+
+    private static func check(_ name: String, _ condition: Bool) {
+        log("\(condition ? "[PASS]" : "[FAIL]") \(name)")
+        if !condition { failures += 1 }
+    }
+
+    /// A test that hangs must not leave whoever ran it waiting. Its own
+    /// thread, with a plain file write: a stuck main thread runs nothing.
+    private static func startWatchdog() {
+        Thread.detachNewThread {
+            Thread.sleep(forTimeInterval: 120)
+            let stamp = DateFormatter()
+            stamp.timeStyle = .medium
+            stamp.dateStyle = .none
+            let line = "\(stamp.string(from: Date()))  [FAIL] 自测超时：120 秒内没有跑完\n"
+            if let handle = try? FileHandle(forWritingTo: logURL) {
+                _ = try? handle.seekToEnd()
+                try? handle.write(contentsOf: Data(line.utf8))
+                try? handle.close()
+            }
+            exit(2)
+        }
+    }
+
+    private static func wait(_ seconds: TimeInterval) {
+        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+    }
+
+    static func run() {
+        setbuf(stdout, nil)
+        startWatchdog()
+        // The tests copy to the clipboard; whatever the user had goes back.
+        let clipboard = ClipboardBackup()
+        // Ambient preferences must not shape the run: a real user's custom
+        // tool order once leaked through cfprefsd and moved one group
+        // hairline. Seed what the layout tests assume.
+        UserDefaults.standard.set(ScreenshotSupport.Tool.defaultOrderStorage,
+                                  forKey: DefaultsKey.screenshotToolOrder)
+        UserDefaults.standard.set(true, forKey: DefaultsKey.screenshotToolShortcutsEnabled)
+        try? "".write(to: logURL, atomically: true, encoding: .utf8)
+        log("── NextCap self-test ──")
+        log("二进制：\(SelfTestSupport.binaryStamp())")
+        testFitMath()
+        testResultCardPlacement()
+        testInlineLayout()
+        testInlineKeysAndExport()
+        testWindowRules()
+        testRecorderGIF()
+        clipboard.restore()
+        log("── 结果: \(failures == 0 ? "全部通过" : "\(failures) 项失败") ──")
+        exit(failures == 0 ? 0 : 1)
+    }
+
+    // MARK: - Fix
+
+    /// The arithmetic that decides what the first pill holds.
+    private static func testFitMath() {
+        let tools = ScreenshotSupport.Tool.ordered(from: ScreenshotSupport.Tool.defaultOrderStorage)
+        let narrow = InlineToolbarStyle.visibleTools(tools, maxWidth: 460)
+        check("L8a 窄预算：工具进溢出菜单，放下的都比预算窄",
+              !narrow.isEmpty && narrow.count < tools.count
+              && InlineToolbarStyle.pillWidth(visible: narrow, hasOverflow: true) <= 460)
+        check("L8a2 窄预算：再多放一个就超",
+              InlineToolbarStyle.pillWidth(visible: Array(tools.prefix(narrow.count + 1)),
+                                           hasOverflow: true) > 460)
+        let wide = InlineToolbarStyle.visibleTools(tools, maxWidth: 2000)
+        check("L8b 宽预算：全部工具排下，不留溢出按钮",
+              wide.count == tools.count
+              && InlineToolbarStyle.pillWidth(visible: wide, hasOverflow: false) <= 2000)
+        check("L8c 极窄预算：至少三个", InlineToolbarStyle.visibleTools(tools, maxWidth: 1).count == 3)
+        check("L8d 空工具列表", InlineToolbarStyle.visibleTools([], maxWidth: 460).isEmpty)
+        // The scrolling session's control bar follows the selected region the
+        // same way the recorder's pill does.
+        let hudSize = CGSize(width: 300, height: 44)
+        let visible = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let middle = CGRect(x: 400, y: 300, width: 400, height: 300)
+        let below = ScreenshotSupport.scrollingControlsFrame(size: hudSize, region: middle,
+                                                             visibleFrame: visible, avoiding: nil)
+        check("SC1 滚动控制条在选区下方居中",
+              abs(below.midX - middle.midX) < 0.5 && below.maxY <= middle.minY - 10)
+        let low = CGRect(x: 400, y: 30, width: 400, height: 260)
+        let above = ScreenshotSupport.scrollingControlsFrame(size: hudSize, region: low,
+                                                             visibleFrame: visible, avoiding: nil)
+        check("SC2 下方不够时翻到选区上方", above.minY >= low.maxY)
+        let tall = CGRect(x: 200, y: 10, width: 600, height: 880)
+        let inside = ScreenshotSupport.scrollingControlsFrame(size: hudSize, region: tall,
+                                                              visibleFrame: visible, avoiding: nil)
+        check("SC3 上下都放不下时收进选区内侧",
+              inside.minY >= tall.minY && inside.maxY <= tall.maxY)
+        let overPointer = ScreenshotSupport.scrollingControlsFrame(
+            size: hudSize, region: middle, visibleFrame: visible,
+            avoiding: CGPoint(x: below.midX, y: below.midY))
+        check("SC4 指针压在控制条上时退回顶部位置",
+              abs(overPointer.midX - visible.midX) < 0.5
+              && overPointer.maxY > visible.maxY - 80)
+        // L9: a ⌘C posted by another process never copies the capture —
+        // select-to-copy utilities fire one right after the selection drag
+        // that opened the editor, which must not close it.
+        check("L9a 外部进程 ⌘C 一律忽略",
+              ScreenshotSupport.editorIgnoresPostedCopy(
+                  sourceProcessID: 12_345, ownProcessID: 999,
+                  now: 100, lastPointerActivity: -TimeInterval.greatestFiniteMagnitude))
+        check("L9b 物理按键（无来源进程）放行",
+              !ScreenshotSupport.editorIgnoresPostedCopy(
+                  sourceProcessID: 0, ownProcessID: 999, now: 100, lastPointerActivity: 100))
+        check("L9c 本进程事件放行",
+              !ScreenshotSupport.editorIgnoresPostedCopy(
+                  sourceProcessID: 999, ownProcessID: 999, now: 100, lastPointerActivity: 100))
+        // PA: a pan moves the viewport but never past the document's edges.
+        let panDocument = CGSize(width: 600, height: 2000)
+        let panViewport = CGSize(width: 400, height: 800)
+        check("PA1 平移在边界内移动",
+              CanvasScrollController.clampedOrigin(CGPoint(x: 100, y: 500),
+                                                   movedBy: CGSize(width: 50, height: 100),
+                                                   document: panDocument,
+                                                   viewport: panViewport)
+                == CGPoint(x: 150, y: 600))
+        check("PA2 平移夹在文档两端",
+              CanvasScrollController.clampedOrigin(.zero,
+                                                   movedBy: CGSize(width: -50, height: -100),
+                                                   document: panDocument,
+                                                   viewport: panViewport) == .zero
+              && CanvasScrollController.clampedOrigin(.zero,
+                                                      movedBy: CGSize(width: 9_999, height: 9_999),
+                                                      document: panDocument,
+                                                      viewport: panViewport)
+                == CGPoint(x: 200, y: 1200))
+    }
+
+    /// RC: a scrolling result's card sits beside the source region when an
+    /// edge has room, keeps the stitched image's aspect ratio and never
+    /// leaves the visible frame or grows past 1:1.
+    private static func testResultCardPlacement() {
+        let screen = CGRect(x: 0, y: 0, width: 1600, height: 1000)
+        let inner = screen.insetBy(dx: 16, dy: 16)
+        // The helper keeps its own 16pt margin inside the visible frame.
+        let maxCardHeight = ((screen.height - 32) * 0.8).rounded()
+
+        let card = ScreenshotSupport.resultCardFrame(imageSize: CGSize(width: 600, height: 2000),
+                                                     visibleFrame: screen)
+        check("RC1 长图宽度优先：卡宽取图宽、高度封顶",
+              abs(card.width - 600) <= 2 && abs(card.height - maxCardHeight) <= 2)
+        check("RC2 卡片每次都出现在同一位置（居中）",
+              abs(card.midX - inner.midX) < 1 && abs(card.midY - inner.midY) < 1)
+        check("RC3 卡片不超出屏幕", inner.contains(card))
+
+        let small = ScreenshotSupport.resultCardFrame(imageSize: CGSize(width: 200, height: 100),
+                                                      visibleFrame: screen)
+        check("RC4 小图不放大", abs(small.width - 200) <= 2 && abs(small.height - 100) <= 2)
+
+        let slight = ScreenshotSupport.resultCardFrame(imageSize: CGSize(width: 600, height: 860),
+                                                       visibleFrame: screen)
+        check("RC5 轻微溢出也保持宽度，改为卡内滚动",
+              abs(slight.width - 600) <= 2 && abs(slight.height - maxCardHeight) <= 2)
+
+        let wide = ScreenshotSupport.resultCardFrame(imageSize: CGSize(width: 2000, height: 600),
+                                                     visibleFrame: screen)
+        check("RC6 宽图按屏宽比例封顶",
+              abs(wide.width - (screen.width - 32) * 0.46) <= 2
+              && abs(wide.height - wide.width * 600 / 2000) <= 2)
+    }
+
+    // MARK: - Layout
+
+    /// One named check on the strip's real frames.
+    private struct Aspect {
+        let name: String
+        let holds: Bool
+    }
+
+    /// Opens the in-place editor around the demo capture and lets it settle.
+    private static func openInline(region: CGRect) -> ScreenshotEditorController? {
+        ScreenshotService.shared.openEditor(with: DebugHooks.demoCapture(region: region), inline: true)
+        wait(0.7)
+        return ScreenshotService.shared.lastEditor
+    }
+
+    /// Draws one arrow through the model's own drag API, as a pointer would.
+    private static func drawArrow(_ model: ScreenshotEditorModel, index: Int) {
+        let previous = model.tool
+        model.tool = .arrow
+        let start = CGPoint(x: 60 + index * 40, y: 60 + index * 30)
+        let end = CGPoint(x: start.x + 90, y: start.y + 50)
+        model.beginDrag(at: start)
+        model.continueDrag(to: end)
+        model.endDrag(at: end, isTap: false)
+        model.tool = previous
+    }
+
+    /// Reads what the strip actually laid out and judges it against the
+    /// window, the region and the canvas. Empty when everything is in place.
+    private static func layoutAspects(_ editor: ScreenshotEditorController,
+                                      region: CGRect, screen: CGRect,
+                                      allToolsFit: Bool?) -> [Aspect] {
+        let probe = editor.inlineLayoutProbe
+        let width = min(max(region.width, ScreenshotEditorController.inlineStripTargetWidth), screen.width)
+        // The canvas carries the region inside the wider window; its root-x
+        // is the region's leading edge in window coordinates.
+        let canvasX = region.minX - (editor.window?.frame.minX ?? region.minX)
+        let strip = ScreenshotEditorController.inlineStripHeight
+        let inset = InlineToolbarStyle.windowInset
+        let gap = InlineToolbarStyle.canvasGap
+        let tolerance: CGFloat = 0.6
+        let inside = editor.stripInside
+        let window = CGRect(x: 0, y: 0, width: width,
+                            height: inside ? region.height : region.height + strip)
+        let below = !editor.toolbarAbove
+        let tools = ScreenshotSupport.Tool.ordered(from: ScreenshotSupport.Tool.defaultOrderStorage)
+        let visible = InlineToolbarStyle.visibleTools(tools, maxWidth: width - inset * 2)
+
+        guard let canvas = probe.canvas, let pill = probe.primaryPill, let chips = probe.chipRow else {
+            return [Aspect(name: "探针有读数（画布 / 一级 / 二级）", holds: false)]
+        }
+        var aspects: [Aspect] = [
+            Aspect(name: "V1/V7 画布精确覆盖选区", holds: canvas.equalTo(
+                CGRect(x: canvasX,
+                       y: !inside && editor.toolbarAbove ? strip : 0,
+                       width: region.width, height: region.height), within: tolerance)),
+            Aspect(name: "V4 一级胶囊完整在窗口内",
+                   holds: pill.minX >= inset - tolerance && pill.maxX <= width - inset + tolerance),
+        ]
+        if !inside {
+            // 内贴模式胶囊就压在画布上，这是它的设计；压不压画布只查外侧模式。
+            aspects.append(Aspect(name: "V2 一级不压画布", holds: below
+                ? pill.minY >= canvas.maxY + gap - tolerance
+                : pill.maxY <= canvas.minY - gap + tolerance))
+        }
+        aspects.append(contentsOf: [
+            Aspect(name: "R1 ✕ 完整可见", holds: probe.cancelButton.map {
+                pill.contains($0, within: tolerance) && window.contains($0, within: tolerance)
+            } == true),
+            Aspect(name: "R1 录制按钮完整可见", holds: probe.recordingButton.map {
+                pill.contains($0, within: tolerance) && window.contains($0, within: tolerance)
+                    && $0.width == InlineToolbarStyle.toolWidth
+            } == true),
+            Aspect(name: "R1 滚动截图按钮完整可见", holds: probe.scrollingButton.map {
+                pill.contains($0, within: tolerance) && window.contains($0, within: tolerance)
+                    && $0.width == InlineToolbarStyle.toolWidth
+            } == true),
+            Aspect(name: "R1 拖动把手完整可见", holds: probe.dragHandle.map {
+                pill.contains($0, within: tolerance) && window.contains($0, within: tolerance)
+            } == true),
+            Aspect(name: "V5 胶囊宽度等于按钮总宽", holds: abs(pill.width
+                - InlineToolbarStyle.pillWidth(visible: visible, hasOverflow: visible.count < tools.count))
+                <= tolerance),
+            Aspect(name: "R2 二级胶囊完整在窗口内", holds: chips.minX >= inset - tolerance
+                && chips.maxX <= width - inset + tolerance),
+        ])
+        if !inside {
+            aspects.append(Aspect(name: "V2 二级不压画布", holds: below
+                ? chips.minY >= canvas.maxY + gap - tolerance
+                : chips.maxY <= canvas.minY - gap + tolerance))
+        }
+        aspects.append(contentsOf: [
+            Aspect(name: "V2 二级不压一级", holds: below
+                ? chips.minY >= pill.maxY - tolerance
+                : chips.maxY <= pill.minY + tolerance),
+            Aspect(name: "V8 二级在工具条槽内", holds: below
+                ? chips.maxY <= window.maxY + tolerance
+                : chips.minY >= -tolerance),
+            Aspect(name: "二级胶囊错开一级边缘", holds: below
+                ? chips.minX >= pill.minX + InlineToolbarStyle.stagger - tolerance
+                : chips.maxX <= pill.maxX - InlineToolbarStyle.stagger + tolerance),
+            Aspect(name: "探针收到二级胶囊数", holds: probe.chipCount >= 2),
+        ])
+        var outside: [Int] = []
+        var unread: [Int] = []
+        for index in 0..<probe.chipCount {
+            guard let frame = probe.chipFrames[index] else { unread.append(index); continue }
+            if !chips.contains(frame, within: tolerance) { outside.append(index) }
+        }
+        aspects.append(Aspect(name: "V8 每枚二级胶囊都排在行内（越界 \(outside)，无读数 \(unread)）",
+                              holds: outside.isEmpty && unread.isEmpty))
+        if let allToolsFit {
+            aspects.append(Aspect(
+                name: allToolsFit ? "宽窗口：全部工具排进一级" : "窄窗口：多余工具进溢出菜单",
+                holds: (visible.count == tools.count) == allToolsFit
+                    && pill.width <= width - inset * 2 + tolerance))
+        }
+        return aspects
+    }
+
+    /// 就地布局：读工具条真实排版出来的位置，逐个状态检查没有任何部件
+    /// 越过窗口边缘、压住画布或互相重叠。
+    private static func testInlineLayout() {
+        let screen = NSScreen.screens.first?.frame ?? CGRect(x: 0, y: 0, width: 2560, height: 1440)
+        let wide = min(screen.width - 200, 1400)
+        let cases: [(name: String, region: CGRect, allToolsFit: Bool?)] = [
+            ("窄选区", CGRect(x: 300, y: 900, width: 400, height: 250), true),
+            ("宽选区", CGRect(x: 100, y: 900, width: wide, height: 250), true),
+            ("贴底选区", CGRect(x: 300, y: max(screen.minY + 30, 60), width: 400, height: 250), true),
+            // 贴屏左右缘：窗口被夹住，画布带着前导内缩对齐选区。
+            ("贴左选区", CGRect(x: screen.minX, y: 900, width: 400, height: 250), true),
+            ("贴右选区", CGRect(x: screen.maxX - 400, y: 900, width: 400, height: 250), true),
+            // 全屏与贴顶的高选区：两边都没有空间，工具条内贴选区边缘。
+            ("全屏选区", CGRect(origin: .zero, size: screen.size), true),
+            ("贴顶高选区", CGRect(x: 600, y: 40, width: 700, height: screen.height - 40), nil),
+            // 上方比下方略宽：内贴且翻到上缘。
+            ("贴双边高选区", CGRect(x: 600, y: 30, width: 700, height: 1330), nil),
+        ]
+        for (name, region, allToolsFit) in cases {
+            guard let editor = openInline(region: region) else {
+                check("\(name) L0 就地编辑器已创建", false)
+                continue
+            }
+            check("\(name) L0 就地编辑器已创建", editor.isInline)
+            check("\(name) L0b 编辑器窗口可见", editor.window?.isVisible == true)
+            let expected = ScreenshotEditorController.stripPlacement(
+                spaceBelow: region.minY - screen.minY,
+                spaceAbove: screen.maxY - region.maxY)
+            check("\(name) V7 工具条落位（内贴 \(expected.inside)·上方 \(expected.above)）",
+                  editor.stripInside == expected.inside && editor.toolbarAbove == expected.above)
+            let width = min(max(region.width, ScreenshotEditorController.inlineStripTargetWidth), screen.width)
+            let expectsHeight = expected.inside
+                ? region.height
+                : region.height + ScreenshotEditorController.inlineStripHeight
+            check("\(name) L0c 窗口尺寸 = 选区 (+ 外侧模式加工具条槽)",
+                  editor.window?.frame.size == CGSize(width: width, height: expectsHeight))
+            // 内贴模式窗口就是选区本身：绝不出屏。
+            if expected.inside {
+                check("\(name) V9 内贴窗口在屏幕内", screen.contains(editor.window?.frame ?? .zero))
+            }
+            for aspect in layoutAspects(editor, region: region, screen: screen, allToolsFit: allToolsFit) {
+                check("\(name)·\(editor.model.tool.rawValue) \(aspect.name)", aspect.holds)
+            }
+
+            // Every tool shows its own options; each has to stay in the strip.
+            let tools: [ScreenshotSupport.Tool] = [.arrow, .text, .pixelate, .rect, .sticker, .spotlight,
+                                                   .crop, .expandCanvas, .select]
+            for tool in tools {
+                editor.model.tool = tool
+                wait(0.45)
+                judge(editor, "\(name)·\(tool.rawValue)", region: region, screen: screen)
+            }
+            // Two marks under the select tool bring the most chips at once.
+            drawArrow(editor.model, index: 0)
+            drawArrow(editor.model, index: 1)
+            editor.model.tool = .select
+            editor.model.selectedID = editor.model.annotations.last?.id
+            wait(0.45)
+            judge(editor, "\(name)·选中箭头", region: region, screen: screen)
+            editor.discardAndClose()
+            wait(0.2)
+        }
+    }
+
+    /// One line for a state whose layout has already been spelled out once.
+    private static func judge(_ editor: ScreenshotEditorController, _ label: String,
+                              region: CGRect, screen: CGRect) {
+        let aspects = layoutAspects(editor, region: region, screen: screen, allToolsFit: nil)
+        let broken = aspects.filter { !$0.holds }
+        if broken.isEmpty {
+            log("[PASS] \(label) 布局 \(aspects.count) 项全部成立")
+        } else {
+            for aspect in broken { check("\(label) \(aspect.name)", false) }
+        }
+    }
+
+    // MARK: - Keys and export
+
+    /// 生命周期：按键（数字键 / 撤销重做 / Esc / 回车）与导出。
+    private static func testInlineKeysAndExport() {
+        guard let editor = openInline(region: CGRect(x: 300, y: 900, width: 400, height: 250)) else {
+            check("L0 就地编辑器已创建", false)
+            return
+        }
+        let model = editor.model
+        let base = model.baseImage
+
+        // L6: in place, the capture leaves exactly as it came, whatever the
+        // backdrop and watermark settings of the full editor say. (The run's
+        // home may carry a real watermark preference — clear it, since an
+        // untouched capture is what this check is about.)
+        model.backdropStyle = ScreenshotSupport.BackdropStyle(padding: 0.8, cornerRadius: 0.6)
+        model.watermarkStyle = ScreenshotSupport.WatermarkStyle()
+        let export = model.exportImage()
+        check("L6 inline 导出非 nil", export != nil)
+        if let export {
+            check("L6b inline 导出无背景扩展",
+                  export.image.width == base.width && export.image.height == base.height)
+            check("L6c inline 导出与原图逐像素一致（不裁圆角、不加背景）",
+                  ScreenshotRenderer.pngData(from: export.image, scale: export.scale)
+                    == ScreenshotRenderer.pngData(from: base, scale: model.scale))
+        }
+
+        // L4: number keys pick tools, overflow ones included.
+        let order = ScreenshotSupport.Tool.ordered(from: ScreenshotSupport.Tool.defaultOrderStorage)
+        // Slots 1, 5 and 9; the last is one only the number keys reach while
+        // the first pill is narrow.
+        for slot in [1, 5, 9] {
+            let keyCode = [1: kVK_ANSI_1, 5: kVK_ANSI_5, 9: kVK_ANSI_9][slot]!
+            model.tool = slot == 1 ? .text : .select
+            check("L4 数字键 \(slot) 切换到第 \(slot) 个工具",
+                  editor.handleKey(makeKeyEvent(keyCode: keyCode, characters: "\(slot)"))
+                  && model.tool == order[slot - 1])
+        }
+
+        // L5: undo and redo over a mark drawn as a pointer would.
+        drawArrow(model, index: 0)
+        check("L5a 添加标注", model.annotations.count == 1)
+        check("L5 撤销键被处理并清空标注",
+              editor.handleKey(makeKeyEvent(keyCode: kVK_ANSI_Z, characters: "z", flags: [.command]))
+              && model.annotations.isEmpty)
+        check("L5 重做键被处理并恢复标注",
+              editor.handleKey(makeKeyEvent(keyCode: kVK_ANSI_Z, characters: "z", flags: [.command, .shift]))
+              && model.annotations.count == 1)
+        check("L5d 删除键删掉选中的标注",
+              { model.tool = .select; model.selectedID = model.annotations.first?.id; return true }()
+              && editor.handleKey(makeKeyEvent(keyCode: kVK_Delete, characters: "\u{7F}"))
+              && model.annotations.isEmpty)
+
+        // Esc steps out of what is in hand first, then discards outright.
+        drawArrow(model, index: 0)
+        model.tool = .select
+        model.selectedID = model.annotations.first?.id
+        check("L1a 有选中时 Esc 先取消选中，窗口保留",
+              editor.handleKey(makeKeyEvent(keyCode: kVK_Escape, characters: "\u{1B}"))
+              && model.selectedID == nil && editor.window?.isVisible == true)
+        check("L1 Esc 就地取消并关闭（不弹确认）",
+              editor.handleKey(makeKeyEvent(keyCode: kVK_Escape, characters: "\u{1B}"))
+              && editor.window?.isVisible != true)
+
+        // Return is the confirm button: copy, then close.
+        guard let second = openInline(region: CGRect(x: 300, y: 900, width: 400, height: 250)) else {
+            check("L2 就地编辑器已创建", false)
+            return
+        }
+        let before = NSPasteboard.general.changeCount
+        check("L2 回车 = ✓：复制写入剪贴板并关闭",
+              second.handleKey(makeKeyEvent(keyCode: kVK_Return, characters: "\r"))
+              && NSPasteboard.general.changeCount > before
+              && (NSPasteboard.general.data(forType: .tiff) != nil
+                  || NSPasteboard.general.data(forType: .png) != nil)
+              && second.window?.isVisible != true)
+    }
+
+    // MARK: - Window rules
+
+    /// What closes without asking, and which re-edits open the full window.
+    private static func testWindowRules() {
+        guard let editor = openInline(region: CGRect(x: 300, y: 900, width: 400, height: 250)) else {
+            check("L7 就地编辑器已创建", false)
+            return
+        }
+        drawArrow(editor.model, index: 0)
+        check("L7a 就地编辑器有未导出的修改", editor.model.isDirty)
+        check("L7 就地编辑器关闭请求直接放行", editor.window.map { editor.windowShouldClose($0) } == true)
+        editor.discardAndClose()
+        wait(0.2)
+        check("L7b 就地编辑器已关闭", editor.window == nil)
+
+        // A pin's Edit opens the full window and leaves the pin on screen.
+        let pins = ScreenshotPinController.shared
+        pins.closeAll()
+        pins.pin(image: DebugHooks.demoCapture(region: CGRect(x: 0, y: 0, width: 120, height: 80)).image,
+                 scale: 2)
+        wait(0.3)
+        check("L10a 贴图已显示", pins.pinnedWindows.first?.isVisible == true)
+        pins.pinnedWindows.first?.edit()
+        wait(0.8)
+        let pinned = ScreenshotService.shared.lastEditor
+        check("L10b 贴图「编辑」打开完整编辑窗口（有标题栏，非就地）",
+              pinned != nil && pinned?.isInline == false
+              && pinned?.window?.isVisible == true
+              && pinned?.window?.styleMask.contains(.titled) == true)
+        check("L10c 贴图保留不关", pins.pinnedWindows.first?.isVisible == true)
+        // L10e: the full window's corner preference belongs to the card on a
+        // backdrop; with none, the capture exports its own pixels untouched.
+        if let pinned {
+            let base = pinned.model.baseImage
+            pinned.model.backdropStyle = ScreenshotSupport.BackdropStyle(
+                padding: 0.8, cornerRadius: 0.6)
+            pinned.model.watermarkStyle = ScreenshotSupport.WatermarkStyle()
+            if let export = pinned.model.exportImage() {
+                check("L10e 完整窗口无背景导出逐像素等于原图（不裁圆角）",
+                      ScreenshotRenderer.pngData(from: export.image, scale: export.scale)
+                        == ScreenshotRenderer.pngData(from: base, scale: pinned.model.scale))
+            } else {
+                check("L10e 完整窗口无背景导出非 nil", false)
+            }
+        }
+        pinned?.discardAndClose()
+        wait(0.2)
+        pins.closeAll()
+
+        // A picture opened from a file takes the full window as well.
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("NextCapSelfTest-\(UUID().uuidString).png")
+        let picture = DebugHooks.demoCapture(region: CGRect(x: 0, y: 0, width: 160, height: 100)).image
+        var imported: ScreenshotEditorController?
+        if let data = ScreenshotRenderer.pngData(from: picture, scale: 2) {
+            try? data.write(to: url)
+            ScreenshotService.shared.editImage(at: url)
+            // The import reads and decodes off the main thread first.
+            for _ in 0..<20 {
+                wait(0.25)
+                imported = ScreenshotService.shared.lastEditor
+                if imported != nil { break }
+            }
+        }
+        check("L10d 导入的图片在完整编辑窗口里打开", imported != nil && imported?.isInline == false
+              && imported?.window?.isVisible == true)
+        imported?.discardAndClose()
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    /// The GIF pieces are pure enough to check headlessly: the writer's own
+    /// round trip, and the arithmetic that sizes and paces an export.
+    private static func testRecorderGIF() {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("selftest-recorder-\(UUID().uuidString).gif")
+        defer { try? FileManager.default.removeItem(at: url) }
+        var written = false
+        if let writer = try? RecorderGIFWriter(url: url, fps: 6) {
+            written = true
+            for index in 0..<6 {
+                let color = CGColor(red: CGFloat(index) / 6, green: 0.4, blue: 0.8, alpha: 1)
+                guard let frame = solidImage(size: CGSize(width: 32, height: 24), color: color) else {
+                    written = false
+                    break
+                }
+                do { try writer.append(frame) } catch { written = false; break }
+            }
+            do { try writer.finish() } catch { written = false }
+        }
+        var frames = 0
+        var loop = -1
+        var size = CGSize.zero
+        if let source = CGImageSourceCreateWithURL(url as CFURL, nil) {
+            frames = CGImageSourceGetCount(source)
+            if let properties = CGImageSourceCopyProperties(source, nil) as? [CFString: Any],
+               let gif = properties[kCGImagePropertyGIFDictionary] as? [CFString: Any] {
+                loop = gif[kCGImagePropertyGIFLoopCount] as? Int ?? -1
+            }
+            if let first = CGImageSourceCreateImageAtIndex(source, 0, nil) {
+                size = CGSize(width: first.width, height: first.height)
+            }
+        }
+        check("RG1 GIF 写入回读：6 帧、32×24、无限循环",
+              written && frames == 6 && loop == 0 && size == CGSize(width: 32, height: 24))
+        check("RG2 帧数向下取整：1.9s × 12fps = 22，2.0s × 8fps = 16",
+              RecorderGIFExporter.frameCount(duration: 1.9, frameRate: 12) == 22
+              && RecorderGIFExporter.frameCount(duration: 2.0, frameRate: 8) == 16)
+        let big = RecorderGIFExporter.outputSize(source: CGSize(width: 1200, height: 800),
+                                                 size: .medium)
+        let small = RecorderGIFExporter.outputSize(source: CGSize(width: 400, height: 300),
+                                                   size: .medium)
+        let odd = RecorderGIFExporter.outputSize(source: CGSize(width: 401, height: 301),
+                                                 size: .large)
+        check("RG3 导出尺寸：长边封顶、不放大、双边偶数",
+              big == CGSize(width: 800, height: 534)
+              && small == CGSize(width: 400, height: 300)
+              && odd == CGSize(width: 400, height: 300))
+    }
+
+    private static func solidImage(size: CGSize, color: CGColor) -> CGImage? {
+        guard let context = CGContext(data: nil, width: Int(size.width), height: Int(size.height),
+                                      bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        context.setFillColor(color)
+        context.fill(CGRect(origin: .zero, size: size))
+        return context.makeImage()
+    }
+
+    private static func makeKeyEvent(keyCode: Int, characters: String,
+                                     flags: NSEvent.ModifierFlags = []) -> NSEvent {
+        NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                         timestamp: ProcessInfo.processInfo.systemUptime,
+                         windowNumber: 0, context: nil,
+                         characters: characters,
+                         charactersIgnoringModifiers: characters,
+                         isARepeat: false, keyCode: UInt16(keyCode))!
+    }
+}
+
+/// The clipboard's items as they were, to put back once the tests are done.
+private struct ClipboardBackup {
+    private let items: [[NSPasteboard.PasteboardType: Data]]
+
+    init() {
+        items = NSPasteboard.general.pasteboardItems?.map { item in
+            var entry: [NSPasteboard.PasteboardType: Data] = [:]
+            for type in item.types { entry[type] = item.data(forType: type) }
+            return entry
+        } ?? []
+    }
+
+    func restore() {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        for entry in items {
+            let item = NSPasteboardItem()
+            for (type, data) in entry { item.setData(data, forType: type) }
+            pasteboard.writeObjects([item])
+        }
+    }
+}
+
+private extension CGRect {
+    func equalTo(_ other: CGRect, within tolerance: CGFloat) -> Bool {
+        abs(minX - other.minX) <= tolerance && abs(minY - other.minY) <= tolerance
+            && abs(width - other.width) <= tolerance && abs(height - other.height) <= tolerance
+    }
+
+    func contains(_ other: CGRect, within tolerance: CGFloat) -> Bool {
+        other.minX >= minX - tolerance && other.maxX <= maxX + tolerance
+            && other.minY >= minY - tolerance && other.maxY <= maxY + tolerance
+    }
+}
