@@ -195,12 +195,12 @@ final class ScreenCaptureService: ObservableObject {
             for: options.selectedTool,
             screenshotFreeze: defaults.bool(forKey: DefaultsKey.screenshotFreeze),
             screenshotIncludePointer: defaults.bool(forKey: DefaultsKey.screenshotIncludePointer),
-            screenshotHideVorssaintWindows: defaults.bool(
-                forKey: DefaultsKey.screenshotHideVorssaintWindows))
+            screenshotHideNextCapWindows: defaults.bool(
+                forKey: DefaultsKey.screenshotHideNextCapWindows))
         let controller = ScreenshotSelectionController(
             freeze: policy.freeze,
             includePointer: policy.includePointer,
-            hideVorssaintWindows: policy.hideVorssaintWindows,
+            hideNextCapWindows: policy.hideNextCapWindows,
             protectedWindowIDs: { [weak options] in
                 var windows: Set<CGWindowID> = []
                 if AppFeature.screenshot.isAvailable {

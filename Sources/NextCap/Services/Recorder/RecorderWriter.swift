@@ -14,7 +14,7 @@ import VideoToolbox
 final class RecorderWriter {
 
     private static let preparationQueue = DispatchQueue(
-        label: "com.vorssaint.nextcap.recorder.prepare", qos: .userInitiated)
+        label: "com.demo007x.nextcap.nextcap.recorder.prepare", qos: .userInitiated)
 
     /// Encoder discovery can wait for VideoToolbox. Keep it off the UI thread
     /// and return a fully prepared writer before any capture starts.

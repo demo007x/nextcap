@@ -279,7 +279,7 @@ enum DefaultsKey {
     static let startupDidNotFinish = "startupDidNotFinish"
     static let bluetoothSleepEnabled = "bluetoothSleepEnabled"
     static let bluetoothSleepRestoreOnWake = "bluetoothSleepRestoreOnWake"
-    // Set only while Vorssaint owes a Bluetooth restore, so a Mac shut down
+    // Set only while NextCap owes a Bluetooth restore, so a Mac shut down
     // while asleep still gets it back on the next launch.
     static let bluetoothSleepRestorePending = "bluetoothSleepRestorePending"
     static let musicBlockEnabled = "musicBlockEnabled"
@@ -726,7 +726,7 @@ enum DefaultsKey {
     static let screenshotClipboardShortcutEnabled = "screenshotClipboardShortcutEnabled"
     static let screenshotClipboardShortcut = "screenshotClipboardShortcut"
     static let screenshotFreeze = "screenshotFreeze"
-    static let screenshotHideVorssaintWindows = "screenshotHideVorssaintWindows"
+    static let screenshotHideNextCapWindows = "screenshotHideNextCapWindows"
     static let screenshotSaveFolder = "screenshotSaveFolder"
     static let screenshotSaveSubfolder = "screenshotSaveSubfolder"
     static let screenshotFileNamePattern = "screenshotFileNamePattern"
@@ -765,13 +765,6 @@ enum DefaultsKey {
     static let screenshotAddToShelf = "screenshotAddToShelf"
     static let screenshotPreviewPosition = "screenshotPreviewPosition"
     static let screenshotPreviewTakesFocus = "screenshotPreviewTakesFocus"
-    static let screenshotUploadShortcutEnabled = "screenshotUploadShortcutEnabled"
-    static let screenshotUploadShortcut = "screenshotUploadShortcut"
-    static let screenshotUploadDuration = "screenshotUploadDuration"
-    static let screenshotSharingEnabled = "screenshotSharingEnabled"
-    // Developer-only endpoint for an isolated test tunnel. The official app
-    // ignores it, and settings backups must never carry it to another Mac.
-    static let screenshotSharingDeveloperEndpoint = "screenshotSharingDeveloperEndpoint"
     static let panelUtilityScreenshot = "panelUtilityScreenshot"
 
     // Screen recorder - records the picked area, keeps the untouched master
@@ -1075,7 +1068,7 @@ enum Defaults {
         DefaultsKey.screenshotFreeze: true,
         DefaultsKey.screenshotFullScreenShortcut: GlobalShortcut.screenshotFullScreenDefault.storageValue,
         DefaultsKey.screenshotFullScreenShortcutEnabled: false,
-        DefaultsKey.screenshotHideVorssaintWindows: true,
+        DefaultsKey.screenshotHideNextCapWindows: true,
         DefaultsKey.screenshotHighlightWindows: true,
         DefaultsKey.screenshotIncludePointer: false,
         DefaultsKey.screenshotLastArrowStyle: "filled",
@@ -1102,7 +1095,6 @@ enum Defaults {
         DefaultsKey.screenshotScrollingShortcut: GlobalShortcut.screenshotScrollingDefault.storageValue,
         DefaultsKey.screenshotScrollingShortcutEnabled: false,
         DefaultsKey.screenshotScrollingShowCaptureMenuOnShortcut: true,
-        DefaultsKey.screenshotSharingEnabled: true,
         DefaultsKey.screenshotShortcut: GlobalShortcut.screenshotDefault.storageValue,
         DefaultsKey.screenshotShortcutEnabled: false,
         DefaultsKey.screenshotShowCaptureMenuOnShortcut: true,
@@ -1110,9 +1102,6 @@ enum Defaults {
         DefaultsKey.screenshotToolOrder: ScreenshotSupport.Tool.defaultOrderStorage,
         DefaultsKey.screenshotToolShortcuts: "",
         DefaultsKey.screenshotToolShortcutsEnabled: true,
-        DefaultsKey.screenshotUploadDuration: ScreenshotShareDuration.oneHour.rawValue,
-        DefaultsKey.screenshotUploadShortcut: GlobalShortcut.screenshotUploadDefault.storageValue,
-        DefaultsKey.screenshotUploadShortcutEnabled: false,
         DefaultsKey.screenshotWatermarkPresets: "[]",
         DefaultsKey.screenshotWatermarkStyle: "",
     ]

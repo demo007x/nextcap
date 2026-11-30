@@ -59,7 +59,7 @@ extension NSPasteboard.PasteboardType {
 extension NSPasteboard {
     /// Marks this app as the pasteboard's current source, so clipboard tools
     /// elsewhere can skip echoing content back to whoever wrote it.
-    func declareVorssaintSource() {
+    func declareNextCapSource() {
         guard let bundleID = Bundle.main.bundleIdentifier else { return }
         setString(bundleID, forType: .source)
     }

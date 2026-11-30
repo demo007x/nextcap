@@ -67,7 +67,7 @@ Most screenshot tools are either bloated subscription suites, or charge separate
 |---|---|
 | ![Settings · light](docs/assets/settings-light.png) | ![Settings · dark](docs/assets/settings-dark.png) |
 
-*A native-style preferences window with a five-category sidebar that follows the system appearance.*
+*A native-style preferences window with a four-category sidebar that follows the system appearance.*
 
 </div>
 
@@ -131,7 +131,7 @@ Window / settings:
 |---|---|
 | `NEXTCAP_SNAPSHOT=/path/x.png` | Render a window offscreen to PNG and exit — works with the display asleep or locked |
 | `NEXTCAP_OPEN_SETTINGS=1` | Open the settings window |
-| `NEXTCAP_OPEN_SETTINGS_TAB=shortcuts\|save\|editor\|share` | Open one category only |
+| `NEXTCAP_OPEN_SETTINGS_TAB=shortcuts\|save\|editor` | Open one category only |
 | `NEXTCAP_SNAPSHOT_SETTINGS=/path/x.png` | Render the settings window offscreen (`_TAB` picks a page, `_DARK=1` forces dark) |
 | `NEXTCAP_OPEN_RECENT=1` | Open the recent-capture window |
 
@@ -157,9 +157,7 @@ Synthetic captures carry a `synthetic` marker and never enter recent-capture his
 
 ## 🔐 Privacy
 
-NextCap is local-first: no account, no analytics, no telemetry. Captures, OCR, and scrolling stitching run on this Mac.
-
-The one optional network path is the expiring share link: it uploads only the screenshot you choose, to `screenshots.vorssaint.com`, for the lifetime you pick, and only when you ask for a link. Everything else works with the network off.
+NextCap is fully offline: no account, no analytics, no telemetry, and no network requests at all. Captures, OCR, and scrolling stitching run on this Mac.
 
 ## 🔒 Permissions
 
@@ -173,7 +171,7 @@ The one optional network path is the expiring share link: it uploads only the sc
 Quit NextCap from the menu bar and drag it from Applications to the Trash. To remove its data as well:
 
 ```sh
-rm -rf ~/Library/Application\ Support/com.vorssaint.nextcap
+rm -rf ~/Library/Application\ Support/com.demo007x.nextcap
 ```
 
 ## 📁 Project layout

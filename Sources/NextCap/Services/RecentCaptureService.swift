@@ -25,7 +25,7 @@ final class RecentCaptureService: NSObject, ObservableObject, NSWindowDelegate {
 
     private let manager = FileManager.default
     private let hotkey = QuickToolHotkey(id: 21)
-    private let queue = DispatchQueue(label: "com.vorssaint.utils.recent-captures",
+    private let queue = DispatchQueue(label: "com.demo007x.nextcap.utils.recent-captures",
                                       qos: .utility)
     private let generationLock = NSLock()
     private let thumbnailCache = NSCache<NSString, NSImage>()
@@ -629,23 +629,6 @@ final class RecentCaptureService: NSObject, ObservableObject, NSWindowDelegate {
         hideHistoryWindow()
         withLoadedScreenshot(entry) {
             ScreenshotService.shared.pinFromHistory($0)
-        }
-    }
-
-    func shareScreenshot(_ entry: RecentCaptureEntry, duration: ScreenshotShareDuration) {
-        let strings = FeatureStrings.screenshot(L10n.shared.language)
-        withLoadedScreenshot(entry) { capture in
-            ScreenshotService.shared.shareFromHistory(capture, duration: duration) { record in
-                guard let record else { return }
-                let copied = ScreenshotSharingSupport.copyLink(
-                    record, using: ScreenshotShareService.shared.copy, dismiss: {})
-                if copied {
-                    QuickToolHUD.show(icon: "link", message: strings.sharedHUD)
-                } else {
-                    QuickToolHUD.show(icon: "link", message: strings.linkCopyFailedHUD)
-                    NSSound.beep()
-                }
-            }
         }
     }
 

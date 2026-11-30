@@ -13,7 +13,6 @@ enum ScreenCaptureSettingsTab: Hashable {
     case shortcuts
     case save
     case editor
-    case share
 }
 
 /// Root view of the settings window: a fixed-size sidebar with one pane.
@@ -45,9 +44,6 @@ struct ScreenCaptureSettingsWindow: View {
                 SettingsSidebarRow(title: strings.toolShortcutsTitle, icon: "pencil.and.outline",
                                    color: Color(red: 0.46, green: 0.46, blue: 0.86),
                                    tab: .editor, selection: $tab)
-                SettingsSidebarRow(title: strings.shareSectionTitle, icon: "link",
-                                   color: Color(red: 0.94, green: 0.55, blue: 0.10),
-                                   tab: .share, selection: $tab)
             }
             .listStyle(.sidebar)
             .navigationSplitViewColumnWidth(200)
@@ -58,7 +54,6 @@ struct ScreenCaptureSettingsWindow: View {
                 case .shortcuts: ScreenshotCaptureSettings(page: .shortcuts)
                 case .save: ScreenshotCaptureSettings(page: .save)
                 case .editor: ScreenshotCaptureSettings(page: .editor)
-                case .share: ScreenshotCaptureSettings(page: .share)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

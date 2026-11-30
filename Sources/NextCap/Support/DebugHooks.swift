@@ -173,7 +173,6 @@ enum DebugHooks {
                 case "shortcuts": picked = .shortcuts
                 case "save": picked = .save
                 case "editor": picked = .editor
-                case "share": picked = .share
                 default: picked = .general
                 }
                 ScreenCaptureSettingsWindow.makeDebugWindow(tab: picked)
@@ -184,7 +183,7 @@ enum DebugHooks {
         if environment["NEXTCAP_OPEN_SETTINGS"] == "1" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                 let tabs: [(ScreenCaptureSettingsTab, String)] = [
-                    (.share, "share"), (.editor, "editor"), (.save, "save"),
+                    (.editor, "editor"), (.save, "save"),
                     (.shortcuts, "shortcuts"), (.general, "general"),
                 ]
                 for (index, (tab, _)) in tabs.enumerated() {
@@ -211,7 +210,6 @@ enum DebugHooks {
                 case "shortcuts": tab = .shortcuts
                 case "save": tab = .save
                 case "editor": tab = .editor
-                case "share": tab = .share
                 default: tab = .general
                 }
                 let window = ScreenCaptureSettingsWindow.makeDebugWindow(tab: tab)

@@ -13,7 +13,7 @@ cd "$(dirname "$0")"
 bin_dir=$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path 2>/dev/null) \
     || bin_dir=.build/release
 
-bundle_id=com.vorssaint.nextcap
+bundle_id=com.demo007x.nextcap
 # The tag is the version: CI exports it as GITHUB_REF_NAME on a tag run, and a
 # local build falls back to the latest tag so a packaged app never claims a
 # version its sources do not have.

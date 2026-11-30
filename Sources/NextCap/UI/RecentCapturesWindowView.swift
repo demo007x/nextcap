@@ -446,13 +446,6 @@ private struct RecentCapturePreviewView: View {
         Menu {
             Button(captureStrings.saveButton) { recent.saveScreenshot(entry) }
             Button(captureStrings.pinButton) { recent.pinScreenshot(entry) }
-            Menu(captureStrings.shareButton) {
-                ForEach(ScreenshotShareDuration.allCases) { duration in
-                    Button(duration.title(captureStrings)) {
-                        recent.shareScreenshot(entry, duration: duration)
-                    }
-                }
-            }
             Button(historyStrings.revealInFinder) { recent.revealInFinder(entry) }
         } label: {
             Image(systemName: "ellipsis")

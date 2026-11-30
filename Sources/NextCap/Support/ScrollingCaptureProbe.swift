@@ -83,7 +83,7 @@ enum ScrollingCaptureProbe {
                     await ScreenshotScrollingCapture.capture(
                         region: region,
                         includePointer: false,
-                        hideVorssaintWindows: false,
+                        hideNextCapWindows: false,
                         protectedWindowIDs: [],
                         finishSignal: finish,
                         autoScroll: nil,
@@ -105,7 +105,7 @@ enum ScrollingCaptureProbe {
                        ProcessInfo.processInfo.environment["NEXTCAP_SCROLL_PROBE_PREVIEW"] == "1",
                        let screenImage = await ScreenshotCaptureEngine.captureDisplay(
                            region.displayID, includePointer: false,
-                           hideVorssaintWindows: false, protectedWindowIDs: []) {
+                           hideNextCapWindows: false, protectedWindowIDs: []) {
                         if let data = ScreenshotRenderer.pngData(from: screenImage, scale: scale) {
                             try? data.write(to: URL(fileURLWithPath: "/tmp/probe-preview-\(mode).png"))
                             print("RESULT wrote /tmp/probe-preview-\(mode).png")
@@ -134,7 +134,7 @@ enum ScrollingCaptureProbe {
                         try? await Task.sleep(nanoseconds: 800_000_000)
                         if let before = await ScreenshotCaptureEngine.captureDisplay(
                             region.displayID, includePointer: false,
-                            hideVorssaintWindows: false, protectedWindowIDs: []),
+                            hideNextCapWindows: false, protectedWindowIDs: []),
                            let frame = ScreenshotService.shared.lastEditor?.window?.frame {
                             print("WHEEL windowed frame=\(frame) zoom=\(ScreenshotService.shared.lastEditor?.model.zoomOverride ?? -1)")
                             if let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
@@ -146,7 +146,7 @@ enum ScrollingCaptureProbe {
                             try? await Task.sleep(nanoseconds: 700_000_000)
                             if let after = await ScreenshotCaptureEngine.captureDisplay(
                                 region.displayID, includePointer: false,
-                                hideVorssaintWindows: false, protectedWindowIDs: []) {
+                                hideNextCapWindows: false, protectedWindowIDs: []) {
                                 print("WHEEL windowed scrolled=\(changedFraction(before: before, after: after, rect: frame) > 0.05)")
                             }
                         }
@@ -156,7 +156,7 @@ enum ScrollingCaptureProbe {
                         try? await Task.sleep(nanoseconds: 1_800_000_000)
                         if let screenImage = await ScreenshotCaptureEngine.captureDisplay(
                             region.displayID, includePointer: false,
-                            hideVorssaintWindows: false, protectedWindowIDs: []) {
+                            hideNextCapWindows: false, protectedWindowIDs: []) {
                             if let data = ScreenshotRenderer.pngData(from: screenImage, scale: scale) {
                                 try? data.write(to: URL(fileURLWithPath: "/tmp/probe-inline-\(mode).png"))
                                 print("RESULT wrote /tmp/probe-inline-\(mode).png")
@@ -224,7 +224,7 @@ enum ScrollingCaptureProbe {
                                 try? await Task.sleep(nanoseconds: 600_000_000)
                                 if let after = await ScreenshotCaptureEngine.captureDisplay(
                                     region.displayID, includePointer: false,
-                                    hideVorssaintWindows: false, protectedWindowIDs: []) {
+                                    hideNextCapWindows: false, protectedWindowIDs: []) {
                                     print("PAN \(pan) moved=\(changedFraction(before: screenImage, after: after, rect: card) > 0.03)")
                                 }
                             }
@@ -248,7 +248,7 @@ enum ScrollingCaptureProbe {
                                 try? await Task.sleep(nanoseconds: 700_000_000)
                                 if let after = await ScreenshotCaptureEngine.captureDisplay(
                                     region.displayID, includePointer: false,
-                                    hideVorssaintWindows: false, protectedWindowIDs: []) {
+                                    hideNextCapWindows: false, protectedWindowIDs: []) {
                                     print("WHEEL scrolled=\(changedFraction(before: screenImage, after: after, rect: card) > 0.05)")
                                 }
                             }

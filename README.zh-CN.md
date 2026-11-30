@@ -67,7 +67,7 @@
 |---|---|
 | ![设置窗口·浅色](docs/assets/settings-light.png) | ![设置窗口·深色](docs/assets/settings-dark.png) |
 
-*原生系统设置风格的偏好窗口，五分类侧边栏，跟随系统外观。*
+*原生系统设置风格的偏好窗口，四分类侧边栏，跟随系统外观。*
 
 </div>
 
@@ -131,7 +131,7 @@ cd NextCap
 |---|---|
 | `NEXTCAP_SNAPSHOT=/path/x.png` | 离屏渲染窗口到 PNG 后退出——熄屏 / 锁屏时也能出图 |
 | `NEXTCAP_OPEN_SETTINGS=1` | 打开设置窗口 |
-| `NEXTCAP_OPEN_SETTINGS_TAB=shortcuts\|save\|editor\|share` | 只打开指定分类 |
+| `NEXTCAP_OPEN_SETTINGS_TAB=shortcuts\|save\|editor` | 只打开指定分类 |
 | `NEXTCAP_SNAPSHOT_SETTINGS=/path/x.png` | 离屏渲染设置窗口（`_TAB` 选页、`_DARK=1` 强制深色） |
 | `NEXTCAP_OPEN_RECENT=1` | 打开最近捕捉窗口 |
 
@@ -157,9 +157,7 @@ cd NextCap
 
 ## 🔐 隐私
 
-NextCap 本地优先：没有账号、没有分析、没有遥测。截图、OCR、滚动拼接全部在这台 Mac 上完成。
-
-唯一可选的外发路径是限时分享链接——只上传你选中的那张截图到 `screenshots.vorssaint.com`，按你选择的时长保留，且只在你主动生成链接时发生。其余功能断网也能用。
+NextCap 完全离线：没有账号、没有分析、没有遥测，也没有任何网络请求。截图、OCR、滚动拼接全部在这台 Mac 上完成。
 
 ## 🔒 权限
 
@@ -173,7 +171,7 @@ NextCap 本地优先：没有账号、没有分析、没有遥测。截图、OCR
 在菜单栏退出 NextCap，从 Applications 拖进废纸篓。想连数据一起清掉：
 
 ```sh
-rm -rf ~/Library/Application\ Support/com.vorssaint.nextcap
+rm -rf ~/Library/Application\ Support/com.demo007x.nextcap
 ```
 
 ## 📁 项目结构
