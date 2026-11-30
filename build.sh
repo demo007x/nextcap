@@ -33,13 +33,17 @@ done
 # colored, so a grep for ": error:" finds none of them; the exit code is the
 # only thing to trust, and it is what this script returns.
 sdk=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
-if [[ -d "$sdk"]]; then
+if [[ -d "$sdk" ]]; then
     sdk_args=(--sdk "$sdk")
-else 
+else
     sdk_args=()
 fi
 
-if ! swift build "${sdk_args[@]}" "${archs[@]}" "$@" ;then
+if ! swift build "${sdk_args[@]}" "${archs[@]}" "$@"; then
+    linked=$(stat -f '%Sm' -t '%Y-%m-%d %H:%M:%S' "$product" 2>/dev/null || echo 'never')
+    print -u2 -- "✗ BUILD FAILED: ${product} was not updated (last linked ${linked})"
+    exit 1
+fi
 
 if [[ ! -f "$product" ]]; then
     print -u2 -- "✗ BUILD PRODUCED NO BINARY at ${product}"
