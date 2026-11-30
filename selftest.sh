@@ -3,13 +3,16 @@
 #
 #     ./build.sh && ./selftest.sh
 #
+# An explicit binary path overrides the debug default, so packaging can point
+# the same test at the bundled executable.
+#
 # The two are separate so that a failed build stops here instead of testing
 # whichever binary happens to be lying around. The test runs in a home of its
 # own and restores the clipboard when done; its log lands in .build/selftest/.
 set -euo pipefail
 cd "$(dirname "$0")"
 
-binary="$PWD/.build/debug/NextCap"
+binary="${1:-$PWD/.build/debug/NextCap}"
 if [[ ! -x "$binary" ]]; then
     print -u2 -- "no binary at ${binary}: run ./build.sh first"
     exit 1

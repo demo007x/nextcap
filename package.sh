@@ -14,7 +14,11 @@ bin_dir=$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path 2>/d
     || bin_dir=.build/release
 
 bundle_id=com.vorssaint.nextcap
-version=0.1.0
+# The tag is the version: CI exports it as GITHUB_REF_NAME on a tag run, and a
+# local build falls back to the latest tag so a packaged app never claims a
+# version its sources do not have.
+version="${GITHUB_REF_NAME:-$(git describe --tags --abbrev=0 2>/dev/null || echo 0.1.0)}"
+version="${version#v}"
 app=.build/release/NextCap.app
 rm -rf "$app"
 mkdir -p "$(dirname "$app")" "$app/Contents/MacOS" "$app/Contents/Resources"
@@ -47,28 +51,30 @@ cp Resources/NextCap.icns "$app/Contents/Resources/NextCap.icns"
 
 codesign --force --sign - "$app"
 
-# The bundle must actually run. A fresh ad-hoc re-sign can make macOS deny
-# GUI activation for a while (the demo snapshot hook then exits silently),
-# so the deterministic check goes through the bundle's binary: the full
-# self-test, which relaunches itself headlessly and exits nonzero on failure.
-work=.build/release/verify
-rm -rf "$work"
-mkdir -p "$work"
-bin="$PWD/$app/Contents/MacOS/NextCap"
+slices=$(lipo -archs "$app/Contents/MacOS/NextCap" | tr ' ' '+')
 codesign --verify --strict "$app" || exit 1
 plutil -lint "$app/Contents/Info.plist" > /dev/null || exit 1
-test_exit=0
-(cd "$work" && NEXTCAP_SELFTEST=1 "$bin" > selftest_stdout.log 2>&1) || test_exit=$?
-if (( test_exit == 0 )) && grep -q "全部通过" "$work/selftest_results.log"; then
-    passed=$(grep -c "\[PASS\]" "$work/selftest_results.log")
-    slices=$(lipo -archs "$app/Contents/MacOS/NextCap" | tr ' ' '+')
+
+# Full self-test is opt-in: it writes real captures and takes a minute, which
+# is the wrong cost for routine repackaging. Pass --verify when the bundle
+# itself must be proven to launch — a fresh ad-hoc re-sign can make macOS deny
+# GUI activation for a while, and only the bundled binary's own run shows it.
+if [[ "${1:-}" == "--verify" ]]; then
+    work=.build/release/verify
+    rm -rf "$work"
+    mkdir -p "$work"
+    if ! ./selftest.sh "$PWD/$app/Contents/MacOS/NextCap" > "$work/selftest_stdout.log" 2>&1; then
+        print -u2 -- "✗ bundle self-test failed:"
+        tail -5 .build/selftest/selftest_results.log 2>/dev/null || true
+        tail -5 "$work/selftest_stdout.log" 2>/dev/null || true
+        exit 1
+    fi
+    passed=$(grep -c "\[PASS\]" .build/selftest/selftest_results.log)
     print -- "✓ bundle verified: $app (self-test $passed/$passed through the bundle binary, [$slices])"
-    print -- "  note: the bundle stores its data under its bundle id ($bundle_id),"
-    print -- "  so the bare binary's caches (recent captures, copied files) start fresh."
-    print -- "  double-click launch is worth one manual check after packaging."
 else
-    print -u2 -- "✗ bundle self-test failed:"
-    tail -5 "$work/selftest_results.log" 2>/dev/null || true
-    tail -5 "$work/selftest_stdout.log" 2>/dev/null || true
-    exit 1
+    print -- "✓ bundle ready: $app ([$slices]) — self-test skipped, pass --verify to run it"
 fi
+
+print -- "  note: the bundle stores its data under its bundle id ($bundle_id),"
+print -- "  so the bare binary's caches (recent captures, copied files) start fresh."
+print -- "  double-click launch is worth one manual check after packaging."
