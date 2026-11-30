@@ -60,6 +60,24 @@ jobs:
           path: dist/NextCap
           if-no-files-found: error
 
+      # 发布正文只有一个来源：CHANGELOG.log 里以 tag 为标题的那一段。
+      # 先切段再打包，切不到就直接失败，避免白跑一遍构建。
+      - name: Extract release notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          tag="$GITHUB_REF_NAME"
+          awk -v pat="^## ${tag}([[:space:]]|$)" '
+            $0 ~ pat { inside = 1; next }
+            inside && /^## / { exit }
+            inside { print }
+          ' CHANGELOG.log | sed -e '/./,$!d' > "$RUNNER_TEMP/release-notes.md"
+          if [[ ! -s "$RUNNER_TEMP/release-notes.md" ]]; then
+            echo "✗ CHANGELOG.log 没有 ${tag} 的段落（标题须为 '## ${tag}' 且独立成行）" >&2
+            exit 1
+          fi
+          echo "----- release notes -----"
+          cat "$RUNNER_TEMP/release-notes.md"
+
       # 只有打 v* 标签才出安装包，普通 push / PR 不浪费 runner 分钟。
       - name: Bundle .app
         if: startsWith(github.ref, 'refs/tags/v')
@@ -88,4 +106,4 @@ jobs:
             "NextCap-${GITHUB_REF_NAME}-universal.dmg" \
             "NextCap-${GITHUB_REF_NAME}-universal.zip" \
             --title "NextCap $GITHUB_REF_NAME" \
-            --generate-notes
+            --notes-file "$RUNNER_TEMP/release-notes.md"

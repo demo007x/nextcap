@@ -117,3 +117,17 @@
 - 构建：仅装 Command Line Tools 时缺 SwiftUIMacros 插件，必须用 `build.sh`（已 pin macOS 26.5 SDK）；
   装完整 Xcode 时普通 `swift build` 亦可。
 - 界面验证需要屏幕录制（SCK）与辅助功能（AX）权限，按运行机器授权，不属于代码规范。
+
+## 11. 版本记录与发版
+
+- 版本号的唯一来源是 git tag（`v0.2.0`）。app 内版本在打包时由 tag 派生写入 `Info.plist`，
+  禁止在源码里手填版本号；`package.sh` 里的 `0.1.0` 只是无 tag 的本地构建兜底。
+- `release/v<版本>.md`：开发过程的改动记录，中文正文，按 `Added` / `Changed` / `Fixed` 三节组织，
+  读者是代理。文件名必须与 tag 同名（tag `v0.2.0` → `release/v0.2.0.md`）。
+- `CHANGELOG.log`：仓库根，英文正文，同一组三节，读者是 Release 页面的用户。
+  内容必须由对应的 `release/v<版本>.md` 取舍、简化而来，禁止逐条搬运，禁止与其独立手写。
+  新版本段落必须置于文件最上方。
+- `CHANGELOG.log` 的版本标题必须独立成行且与 tag 完全一致（`## v0.2.0`，其后只允许空格、日期或换行）；
+  段内禁止出现其他 `## ` 标题。CI 以 `## <tag>` 为唯一锚点切段，切不到即发版失败。
+- 发版顺序：更新 `release/v<版本>.md` → 归纳进 `CHANGELOG.log` → 提交 → 打 tag → 推 tag。
+  `CHANGELOG.log` 的提交必须早于 tag，否则 tag 指向的提交里没有该版本的发布说明。
