@@ -36,9 +36,19 @@ jobs:
       - name: Build release (universal)
         run: ./build.sh -c release
 
+      - name: Stage artifact
+        run: |
+          bin="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/NextCap"
+          if [[ ! -f "$bin" ]]; then
+            bin="$(find .build -type f -name NextCap -perm -111 | head -n 1)"
+          fi
+          echo "product: $bin"
+          mkdir -p dist
+          cp "$bin" dist/NextCap
+
       - name: Verify both slices
         run: |
-          lipo -archs .build/release/NextCap | tee archs.txt
+          lipo -archs dist/NextCap | tee archs.txt
           grep -q arm64 archs.txt
           grep -q x86_64 archs.txt
 
@@ -46,5 +56,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: NextCap-${{ github.sha }}
-          path: .build/release/NextCap
+          path: dist/NextCap
           if-no-files-found: error
