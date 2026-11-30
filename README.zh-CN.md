@@ -1,25 +1,26 @@
 <div align="center">
 
-**中文** · [English](README.md)
-
 # ⛳️ NextCap
 
-**一个菜单栏图标，装下截图、滚动长图与 GIF 录制的独立 macOS 工具**
+**一个菜单栏图标，装下截图、滚动长图与 GIF 录制**
 
 框选 → 标注 → 复制，一气呵成；长网页能滚动拼接，动效演示能录成无限循环 GIF。
 纯 AppKit + SwiftUI，零第三方依赖，离线可用。
 
-[![Platform](https://img.shields.io/badge/platform-macOS%2014%2B-black?logo=apple&logoColor=white)](#-快速开始)
-[![Arch](https://img.shields.io/badge/arch-arm64%20%2B%20x86__64-orange?logo=apple&logoColor=white)](#-快速开始)
-[![Swift](https://img.shields.io/badge/Swift-5.9-F05138?logo=swift&logoColor=white)](Package.swift)
-[![Dependencies](https://img.shields.io/badge/dependencies-0-success)](#-项目结构)
-[![i18n](https://img.shields.io/badge/languages-15-lightgrey)](#-功能)
-[![Tests](https://img.shields.io/badge/selftest-passing-brightgreen?logo=githubactions&logoColor=white)](#-测试)
-[![License](https://img.shields.io/badge/license-GPL--3.0--or--later-green)](#-许可)
+[安装](#-安装) · [功能](#-功能) · [测试](#-测试) · [更新日志](CHANGELOG.log) · [许可](#-许可)
 
-<img src="docs/assets/editor-inline-arrow.png" alt="NextCap 就地标注:框选后选区钉在原地,胶囊工具条贴边悬浮" width="720"/>
+[![Release](https://img.shields.io/github/v/release/demo007x/nextcap?label=release&color=4c8dff)](https://github.com/demo007x/nextcap/releases)
+[![Downloads](https://img.shields.io/github/downloads/demo007x/nextcap/total?label=downloads&color=4c8dff)](https://github.com/demo007x/nextcap/releases)
+[![Build](https://github.com/demo007x/nextcap/actions/workflows/build.yml/badge.svg)](https://github.com/demo007x/nextcap/actions/workflows/build.yml)
+[![Platform](https://img.shields.io/badge/platform-macOS%2014%2B%20arm64%20%2B%20x86__64-black?logo=apple&logoColor=white)](#-安装)
+[![License](https://img.shields.io/badge/license-GPL--3.0--or--later-green)](LICENSE)
+[![Stars](https://img.shields.io/github/stars/demo007x/nextcap?label=stars&color=4c8dff)](https://github.com/demo007x/nextcap/stargazers)
 
-*框选完成，选区钉在原地——15 种标注工具、颜色粗细样式就地可调，✓ 一键复制。*
+**中文** · [English](README.md)
+
+<img src="docs/assets/editor-window.png" alt="NextCap 编辑器：左侧工具栏、中间画布、底部颜色粗细与背景选项"/>
+
+*完整编辑器——左侧工具栏、中间画布、底部选项行。标注与导出文件由同一个渲染器绘制。*
 
 </div>
 
@@ -37,47 +38,28 @@
 
 ## ✨ 功能
 
-| | 功能 | 一句话 |
-|---|---|---|
-| 📸 | **区域截图** | 冻结屏幕 → 框选，窗口吸附高亮、像素放大镜、取色 |
-| 🪟 | **窗口 / 全屏截图** | 点击窗口捕获其自身缓冲，圆角完整、不串入邻窗 |
-| 🧵 | **滚动截图** | 自动/手动滚动，逐帧对比拼接成长图，向上向下都支持 |
-| 🎥 | **录制 GIF** | 框选区域，倒计时后录制，裁剪后导出无限循环 GIF（≤60 秒） |
-| 🖍️ | **就地标注** | 框选后选区钉在原地，胶囊工具条贴边悬浮，标注完成直接复制 |
-| ✏️ | **编辑标注** | 箭头、形状、画笔、文字、马赛克/模糊、裁剪、水印、背景 |
-| 📌 | **贴图 / 历史** | 贴图（Pin）、快速预览、最近截图历史窗口 |
-| 🔗 | **分享** | 复制到剪贴板、保存文件、系统分享面板 |
-| 🔍 | **OCR 文字识别** | 离线 Vision 识别 + 二维码检测 |
-| ⌨️ | **全局快捷键** | Carbon 注册，可在设置页内录制自定义 |
-| 🌐 | **多语言** | 15 种语言界面，离线字符串表 |
+### 采集
 
-<details open>
-<summary><strong>🖍️ 就地标注——默认主路径</strong></summary>
+- **区域截图。** 冻结屏幕后框选，支持窗口吸附高亮、鼠标处像素放大镜与取色。
+- **窗口 / 全屏截图。** 窗口读取自身缓冲，圆角完整，不串入邻窗。
+- **离线 OCR。** 用 Vision 在本地识别文字与二维码。
 
-- 胶囊工具条：撤销 / 15 种标注工具 / 溢出菜单（存储、贴图、分享）/「录制」「滚动截图」一键切换（复用当前选区）/ ✕ 取消 / ✓ 复制完成
-- 上下文选项行：颜色、粗细、样式；选区贴近屏幕底部时工具条自动移到上方
-- 开启自动拷贝/自动存储时仍先执行动作并弹短暂确认浮窗；事后重编（贴图右键编辑、编辑最新截屏、剪贴板/文件导入）走完整编辑窗口
+### 标注与编辑
 
-</details>
+- **就地标注。** 松手后选区钉在原地，胶囊工具条贴边悬浮：15 种工具，颜色 / 粗细 / 样式就地可调，✓ 一键复制；也能一键切到录制或滚动截图，复用当前选区。
+- **完整编辑器。** 箭头、形状、画笔、文字、马赛克与模糊、裁剪、水印、背景，带撤销 / 重做与工具快捷键。
+- **贴图与历史。** 截图可贴在图钉窗口常驻，也可从历史里重新打开最近任何一张。
 
-<details>
-<summary><strong>🧵 滚动截图——长网页一屏收下</strong></summary>
+### 滚动与录制
 
-- 逐帧对比拼接，固定页头/底栏自动去重；匹配短暂失效会重锚继续
-- 滚动中选区左侧实时预览拼接进度，深色控制胶囊显示已拼接高度
-- 完成后长图在屏幕中央打开编辑卡：卡内滚动、捏合缩放、缩放条、空格/中键平移
+- **滚动截图。** 自动或手动滚动，逐帧对比拼成长图，固定页头页脚自动去重，选区左侧实时显示已拼接高度；匹配短暂失效会重新锚定继续，而不是中断。
+- **GIF 录制。** 倒计时后开录，可暂停 / 继续（暂停时间不计入成片），拖首尾裁剪，选尺寸（540 / 800 / 1200）与流畅度（8 / 12 / 15 fps），导出无限循环 GIF；临时 mp4 用完即删。
 
-</details>
+### 分享与系统集成
 
-<details>
-<summary><strong>🎥 GIF 录制——动效演示直接成片</strong></summary>
-
-- 框选后 3 秒倒计时开录（可取消），选区描边保留、点击穿透
-- 暂停/继续、重新开始、停止、删除悬浮胶囊；暂停的时间不计入成片
-- 预览编辑器：拖首尾裁剪，尺寸（540/800/1200）× 流畅度（8/12/15 fps），导出无限循环 GIF
-- 临时 mp4 即用即删，不录声音、不导出视频、开始前检查磁盘余量
-
-</details>
+- **分享。** 复制到剪贴板、保存文件，或交给系统分享面板。
+- **全局快捷键。** Carbon 注册，可在设置页内录制自定义。
+- **15 种语言。** 全量离线字符串表。
 
 <div align="center">
 
@@ -89,16 +71,21 @@
 
 </div>
 
-## 🚀 快速开始
-
-**下载安装**
+## 📥 安装
 
 1. 从 [Releases](https://github.com/demo007x/nextcap/releases) 下载最新的 `NextCap-<版本>-universal.dmg`
 2. 打开 dmg，把 NextCap 拖进 Applications
-3. 应用为 ad-hoc 签名、未做公证，首次启动会被 Gatekeeper 拦下：在 Applications 里**右键点图标 → 打开**，或执行
-   `xattr -dr com.apple.quarantine /Applications/NextCap.app`
+3. 启动后点菜单栏图标即可开始
 
-**从源码构建**：macOS 14+ · Apple Silicon 与 Intel（产通用二进制）· Xcode Command Line Tools
+应用为 ad-hoc 签名、未做公证，首次启动会被 Gatekeeper 拦下：**右键点 Applications 里的图标 → 打开**，或执行：
+
+```sh
+xattr -dr com.apple.quarantine /Applications/NextCap.app
+```
+
+**环境要求**：macOS 14 Sonoma 或更新，Apple Silicon 或 Intel。
+
+## 🔨 从源码构建
 
 ```sh
 git clone https://github.com/demo007x/nextcap.git
@@ -108,17 +95,17 @@ cd NextCap
 .build/debug/NextCap
 ```
 
-启动后常驻菜单栏，点图标即可开始；首次截图时系统会请求屏幕录制权限。
+只需要 Xcode Command Line Tools。
 
 > `build.sh` 默认同时编译 `arm64` 与 `x86_64` 并链接成通用二进制；传 `--arch` 可指定单一架构。脚本显式指定 SDK：CLT-only 环境配新版 SDK 时缺少 SwiftUI 宏插件（`SwiftUIMacros`），脚本已规避。装有完整 Xcode 时也可直接 `swift build`。
 
 ## 🧪 测试
 
 ```sh
-./selftest.sh   # 无头自测,结果写入 .build/selftest/selftest_results.log
+./selftest.sh   # 无头自测，结果写入 .build/selftest/selftest_results.log
 ```
 
-覆盖就地工具条实测布局（真实排版坐标）、快捷键切换、撤销/重做、就地导出逐像素等于原图等核心路径；自测运行在临时 HOME 中，不触碰用户偏好与剪贴板。
+覆盖就地工具条实测布局（真实排版坐标）、快捷键切换、撤销 / 重做、就地导出逐像素等于原图等核心路径。自测运行在临时 HOME 中，不触碰用户偏好与剪贴板。
 
 <details>
 <summary><strong>🪝 调试钩子（环境变量，<code>Support/DebugHooks.swift</code>）</strong></summary>
@@ -142,7 +129,7 @@ cd NextCap
 
 | 变量 | 作用 |
 |---|---|
-| `NEXTCAP_SNAPSHOT=/path/x.png` | 离屏渲染窗口到 PNG 后退出——熄屏/锁屏时也能出图 |
+| `NEXTCAP_SNAPSHOT=/path/x.png` | 离屏渲染窗口到 PNG 后退出——熄屏 / 锁屏时也能出图 |
 | `NEXTCAP_OPEN_SETTINGS=1` | 打开设置窗口 |
 | `NEXTCAP_OPEN_SETTINGS_TAB=shortcuts\|save\|editor\|share` | 只打开指定分类 |
 | `NEXTCAP_SNAPSHOT_SETTINGS=/path/x.png` | 离屏渲染设置窗口（`_TAB` 选页、`_DARK=1` 强制深色） |
@@ -160,7 +147,7 @@ cd NextCap
 
 | 变量 | 作用 |
 |---|---|
-| `NEXTCAP_SCROLL_PROBE=down\|up\|up-header` | 真实流程向下/向上拼接并逐像素校验，输出 `RESULT MATCH` |
+| `NEXTCAP_SCROLL_PROBE=down\|up\|up-header` | 真实流程向下 / 向上拼接并逐像素校验，输出 `RESULT MATCH` |
 | `NEXTCAP_SCROLL_PROBE_PREVIEW=1` / `_EDITOR=1` | 配合探针截取滚动预览 / 完成后编辑卡 |
 | `NEXTCAP_SCROLL_PROBE_WHEEL=1` / `_PAN=middle\|space` / `_SLIDER=1` | 校验滚轮、画布平移、缩放滑块 |
 
@@ -168,12 +155,26 @@ cd NextCap
 
 </details>
 
-## 🔐 权限
+## 🔐 隐私
+
+NextCap 本地优先：没有账号、没有分析、没有遥测。截图、OCR、滚动拼接全部在这台 Mac 上完成。
+
+唯一可选的外发路径是限时分享链接——只上传你选中的那张截图到 `screenshots.vorssaint.com`，按你选择的时长保留，且只在你主动生成链接时发生。其余功能断网也能用。
+
+## 🔒 权限
 
 | 权限 | 用途 |
 |---|---|
 | 🖥️ 屏幕录制 | 首次截图时系统弹窗申请 |
 | ♿ 辅助功能（可选） | 窗口吸附确认与滚动截图的键盘滚动 |
+
+## 🗑 卸载
+
+在菜单栏退出 NextCap，从 Applications 拖进废纸篓。想连数据一起清掉：
+
+```sh
+rm -rf ~/Library/Application\ Support/com.vorssaint.nextcap
+```
 
 ## 📁 项目结构
 
@@ -186,11 +187,6 @@ Sources/NextCap/
 └── Support/        自测、调试钩子与探针
 ```
 
-| 文档 | 内容 |
-|---|---|
-| `AGENTS.md` | 开发规范与硬约束 |
-| `docs/capture-handoff.md` | 捕获交接闪屏：问题、原因、解决方案 |
-
 ## 🗺 设计边界
 
 刻意不做的事，也是这个项目的取舍：
@@ -199,13 +195,27 @@ Sources/NextCap/
 - 不做云端同步、账号体系与订阅
 - 不内置取色器独立工具、灵动岛与文件暂存架（相关调用点已替换为等价降级实现）
 
+## 📚 文档
+
+| 文档 | 内容 |
+|---|---|
+| `README.md` / `README.zh-CN.md` | 英文 / 中文使用说明 |
+| `AGENTS.md` | 开发规范与硬约束 |
+| `docs/capture-handoff.md` | 捕获交接闪屏：问题、原因、解决方案 |
+| `CHANGELOG.log` | 每个版本的说明；GitHub Release 正文从这里切出 |
+| `release/` | 每个版本的开发过程记录 |
+
 ## 🤝 贡献
 
 Issue 与 PR 都欢迎。动手前请先读 [AGENTS.md](AGENTS.md)——它规定了构建验收（`./build.sh` + `./selftest.sh`）、界面交接不闪屏等硬约束；UI 变更需要真机确认。
 
+## 🙏 致谢
+
+截图核心最初是 [Vorssaint](https://github.com/vorssaint) 的 [vorssaint-utils](https://github.com/vorssaint/vorssaint-utils) 的一部分，按同一许可复用至此。
+
 ## 📄 许可
 
-[GPL-3.0-or-later](LICENSE)，与上游一致。截图功能原始实现版权归 [Vorssaint](https://github.com/vorssaint/vorssaint-utils) 所有；本项目的适配与裁剪部分同样以 GPL-3.0 发布。
+[GPL-3.0-or-later](LICENSE)。截图功能原始实现版权归 Vorssaint 所有；本项目的适配与裁剪部分同样以 GPL-3.0 发布。
 
 <div align="center">
 

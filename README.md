@@ -1,25 +1,26 @@
 <div align="center">
 
-[中文](README.zh-CN.md) · **English**
-
 # ⛳️ NextCap
 
 **Screenshots, scrolling captures, and GIF recording in one menu bar icon**
 
-Frame, annotate, copy — in one motion. Stitch long pages by scrolling; turn motion demos into looping GIFs.
+Frame, annotate, copy — in one motion. Stitch long pages by scrolling, and turn motion demos into looping GIFs.
 Pure AppKit + SwiftUI, zero third-party dependencies, fully offline.
 
-[![Platform](https://img.shields.io/badge/platform-macOS%2014%2B-black?logo=apple&logoColor=white)](#-getting-started)
-[![Arch](https://img.shields.io/badge/arch-arm64%20%2B%20x86__64-orange?logo=apple&logoColor=white)](#-getting-started)
-[![Swift](https://img.shields.io/badge/Swift-5.9-F05138?logo=swift&logoColor=white)](Package.swift)
-[![Dependencies](https://img.shields.io/badge/dependencies-0-success)](#-project-layout)
-[![i18n](https://img.shields.io/badge/languages-15-lightgrey)](#-features)
-[![Tests](https://img.shields.io/badge/selftest-passing-brightgreen?logo=githubactions&logoColor=white)](#-testing)
-[![License](https://img.shields.io/badge/license-GPL--3.0--or--later-green)](#-license)
+[Install](#-install) · [Features](#-features) · [Testing](#-testing) · [Changelog](CHANGELOG.log) · [License](#-license)
 
-<img src="docs/assets/editor-inline-arrow.png" alt="NextCap inline annotation: the selection stays pinned and the pill toolbar floats along its edge" width="720"/>
+[![Release](https://img.shields.io/github/v/release/demo007x/nextcap?label=release&color=4c8dff)](https://github.com/demo007x/nextcap/releases)
+[![Downloads](https://img.shields.io/github/downloads/demo007x/nextcap/total?label=downloads&color=4c8dff)](https://github.com/demo007x/nextcap/releases)
+[![Build](https://github.com/demo007x/nextcap/actions/workflows/build.yml/badge.svg)](https://github.com/demo007x/nextcap/actions/workflows/build.yml)
+[![Platform](https://img.shields.io/badge/platform-macOS%2014%2B%20arm64%20%2B%20x86__64-black?logo=apple&logoColor=white)](#-install)
+[![License](https://img.shields.io/badge/license-GPL--3.0--or--later-green)](LICENSE)
+[![Stars](https://img.shields.io/github/stars/demo007x/nextcap?label=stars&color=4c8dff)](https://github.com/demo007x/nextcap/stargazers)
 
-*The selection stays pinned once you release — 15 annotation tools with inline color and width, one click on ✓ to copy.*
+[中文](README.zh-CN.md) · **English**
+
+<img src="docs/assets/editor-window.png" alt="The NextCap editor: a tool rail on the left, the capture in the middle, and color, width and background options along the bottom"/>
+
+*The full editor — tool rail, canvas, and the options row. Annotations are drawn by the same renderer that writes the exported file.*
 
 </div>
 
@@ -27,7 +28,7 @@ Pure AppKit + SwiftUI, zero third-party dependencies, fully offline.
 
 ## 🤔 Why NextCap
 
-Most screenshot tools are either bloated subscription suites, or charge separately for long captures, GIFs, and annotations. NextCap puts the three most frequent jobs into one free menu bar icon:
+Most screenshot tools are either bloated subscription suites, or charge separately for long captures, GIFs, and annotations. NextCap puts the three most frequent jobs behind one free menu bar icon:
 
 - **Fast**: freeze the screen → frame → annotate on release, with no window pop-up in between
 - **Complete**: scrolling stitch, GIF recording, OCR, pins, and a 15-language UI, all done locally
@@ -37,47 +38,28 @@ Most screenshot tools are either bloated subscription suites, or charge separate
 
 ## ✨ Features
 
-| | Feature | In one line |
-|---|---|---|
-| 📸 | **Region capture** | Freeze the screen → frame, with window snapping, a pixel magnifier, and a color picker |
-| 🪟 | **Window / full-screen capture** | Captures the window's own buffer, so corners stay round and neighbors never leak in |
-| 🧵 | **Scrolling capture** | Automatic or manual scrolling, stitched frame by frame into a long image, both directions |
-| 🎥 | **GIF recording** | Frame a region, record after a countdown, trim, and export a looping GIF (≤ 60 s) |
-| 🖍️ | **Inline annotation** | The selection stays pinned, the pill toolbar floats along its edge, copy straight from there |
-| ✏️ | **Full editing** | Arrows, shapes, freehand, text, mosaic/blur, crop, watermark, background |
-| 📌 | **Pins & history** | Pin to screen, quick preview, recent-capture window |
-| 🔗 | **Sharing** | Copy to clipboard, save to file, system share sheet |
-| 🔍 | **OCR** | Offline Vision text recognition plus QR detection |
-| ⌨️ | **Global shortcuts** | Registered with Carbon, customizable by recording in Settings |
-| 🌐 | **Localization** | 15 languages, offline string tables |
+### Capture
 
-<details open>
-<summary><strong>🖍️ Inline annotation — the default path</strong></summary>
+- **Region capture.** Freeze the screen, then frame the area, with window snapping, a pixel magnifier at the cursor, and a color picker.
+- **Window and full-screen capture.** A window is read from its own buffer, so its corners stay round and neighboring windows never leak in.
+- **Offline OCR.** Recognize text and QR codes with Vision, entirely on device.
 
-- Pill toolbar: undo / 15 annotation tools / overflow menu (save, pin, share) / one-click switch to "Record" and "Scrolling capture" (reusing the current selection) / ✕ cancel / ✓ copy and finish
-- Context row: color, width, style; the toolbar flips above the selection when it hugs the bottom of the screen
-- With auto-copy / auto-save on, the action still runs first and shows a brief confirmation toast; later re-edits (pin context menu, edit latest capture, clipboard/file import) go through the full editor window
+### Annotate and edit
 
-</details>
+- **Inline annotation.** After release the selection stays pinned and a pill toolbar floats along its edge: 15 tools, inline color / width / style, ✓ to copy when done, and one-click switches to recording or scrolling capture that reuse the same region.
+- **Full editor.** Arrows, shapes, freehand, text, mosaic and blur, crop, watermark, and background, with undo / redo and per-tool shortcuts.
+- **Pins and history.** Keep a capture on screen as a pin, or reopen any recent capture from history.
 
-<details>
-<summary><strong>🧵 Scrolling capture — a long page in one shot</strong></summary>
+### Scrolling and recording
 
-- Frame-by-frame diff stitching with automatic dedup of fixed headers and footers; a temporarily lost match re-anchors and continues
-- Live stitched-progress preview to the left of the selection; a dark control pill shows the stitched height
-- When finished, the long image opens in a centered edit card: scroll inside, pinch to zoom, zoom slider, space or middle-button pan
+- **Scrolling capture.** Scroll automatically or by hand; frames are compared and stitched into one long image, fixed headers and footers are deduped, and a live preview shows the stitched height. If the match is lost for a moment it re-anchors and keeps going instead of aborting.
+- **GIF recording.** Record after a countdown, pause and resume, trim head and tail, pick a size (540 / 800 / 1200) and smoothness (8 / 12 / 15 fps), and export a looping GIF. Paused time never enters the result, and the temporary mp4 is deleted right after.
 
-</details>
+### Share and system
 
-<details>
-<summary><strong>🎥 GIF recording — motion demos, straight to a file</strong></summary>
-
-- Recording starts after a 3-second countdown (cancellable); the region outline stays and clicks pass through
-- Floating pill for pause/resume, restart, stop, and delete; paused time is excluded from the result
-- Preview editor: trim head and tail, size (540/800/1200) × smoothness (8/12/15 fps), export as an endless loop
-- The temporary mp4 is deleted right after use; no audio, no video export, and free disk space is checked before recording starts
-
-</details>
+- **Sharing.** Copy to the clipboard, save to a file, or hand off to the system share sheet.
+- **Global shortcuts.** Registered with Carbon and recordable in Settings.
+- **15 languages.** Fully offline string tables.
 
 <div align="center">
 
@@ -89,16 +71,21 @@ Most screenshot tools are either bloated subscription suites, or charge separate
 
 </div>
 
-## 🚀 Getting Started
+## 📥 Install
 
-**Install from the release**
+1. Download the latest `NextCap-<version>-universal.dmg` from [Releases](https://github.com/demo007x/nextcap/releases).
+2. Open the dmg and drag NextCap into Applications.
+3. Launch it and click the menu bar icon to start.
 
-1. Download the latest `NextCap-<version>-universal.dmg` from [Releases](https://github.com/demo007x/nextcap/releases)
-2. Open the dmg and drag NextCap into Applications
-3. The app is ad-hoc signed and not notarized, so Gatekeeper blocks the first launch: **right-click the icon in Applications → Open**, or run
-   `xattr -dr com.apple.quarantine /Applications/NextCap.app`
+The app is ad-hoc signed and not notarized, so Gatekeeper blocks the first launch. **Right-click the icon in Applications → Open**, or run:
 
-**Build from source**: macOS 14+ · Apple Silicon and Intel (universal binary) · Xcode Command Line Tools
+```sh
+xattr -dr com.apple.quarantine /Applications/NextCap.app
+```
+
+**Requirements**: macOS 14 Sonoma or newer, on Apple Silicon or Intel.
+
+## 🔨 Build from source
 
 ```sh
 git clone https://github.com/demo007x/nextcap.git
@@ -108,7 +95,7 @@ cd NextCap
 .build/debug/NextCap
 ```
 
-It lives in the menu bar after launch; click the icon to start. The first capture triggers the system screen-recording prompt.
+Xcode Command Line Tools are the only requirement.
 
 > `build.sh` builds `arm64` and `x86_64` together and links them into a universal binary by default; pass `--arch` to build a single slice. The script pins the SDK explicitly: with Command Line Tools only, a newer SDK lacks the SwiftUI macro plugin (`SwiftUIMacros`), which the script already works around. With a full Xcode installed, plain `swift build` works too.
 
@@ -168,14 +155,28 @@ Synthetic captures carry a `synthetic` marker and never enter recent-capture his
 
 </details>
 
-## 🔐 Permissions
+## 🔐 Privacy
+
+NextCap is local-first: no account, no analytics, no telemetry. Captures, OCR, and scrolling stitching run on this Mac.
+
+The one optional network path is the expiring share link: it uploads only the screenshot you choose, to `screenshots.vorssaint.com`, for the lifetime you pick, and only when you ask for a link. Everything else works with the network off.
+
+## 🔒 Permissions
 
 | Permission | Why |
 |---|---|
 | 🖥️ Screen Recording | Requested by the system on the first capture |
 | ♿ Accessibility (optional) | Window snapping confirmation and keyboard scrolling in scrolling capture |
 
-## 📁 Project Layout
+## 🗑 Uninstall
+
+Quit NextCap from the menu bar and drag it from Applications to the Trash. To remove its data as well:
+
+```sh
+rm -rf ~/Library/Application\ Support/com.vorssaint.nextcap
+```
+
+## 📁 Project layout
 
 ```
 Sources/NextCap/
@@ -186,11 +187,6 @@ Sources/NextCap/
 └── Support/        Self-test, debug hooks, and probes
 ```
 
-| Document | Content |
-|---|---|
-| `AGENTS.md` | Development rules and hard constraints |
-| `docs/capture-handoff.md` | Capture hand-off flicker: problem, cause, solution |
-
 ## 🗺 Scope & trade-offs
 
 What this project deliberately does not do:
@@ -199,13 +195,27 @@ What this project deliberately does not do:
 - No cloud sync, accounts, or subscriptions
 - No standalone color picker, Dynamic Island, or file shelf (those call sites fall back to equivalent simpler behavior)
 
+## 📚 Documentation
+
+| Document | Content |
+|---|---|
+| `README.md` / `README.zh-CN.md` | User guide in English / Chinese |
+| `AGENTS.md` | Development rules and hard constraints |
+| `docs/capture-handoff.md` | Capture hand-off flicker: problem, cause, solution |
+| `CHANGELOG.log` | Per-release notes; the GitHub release body is cut from here |
+| `release/` | Development notes for each version |
+
 ## 🤝 Contributing
 
 Issues and PRs are welcome. Read [AGENTS.md](AGENTS.md) first — it defines the build gate (`./build.sh` + `./selftest.sh`), the no-flicker hand-off constraint, and requires real-device confirmation for UI changes.
 
+## 🙏 Acknowledgements
+
+The capture core began as part of [vorssaint-utils](https://github.com/vorssaint/vorssaint-utils) by [Vorssaint](https://github.com/vorssaint), and is reused here under the same license.
+
 ## 📄 License
 
-[GPL-3.0-or-later](LICENSE), same as upstream. The original screenshot implementation is copyright [Vorssaint](https://github.com/vorssaint/vorssaint-utils); this project's adaptation and trimming are likewise released under GPL-3.0.
+[GPL-3.0-or-later](LICENSE). The original screenshot implementation is copyright Vorssaint; this project's adaptation and trimming are released under the same license.
 
 <div align="center">
 
