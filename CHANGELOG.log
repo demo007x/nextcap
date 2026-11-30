@@ -1,0 +1,18 @@
+## v0.1.0
+
+### Added
+
+- Region, window, and full-screen capture with window snapping, a magnifier, and a color picker
+- Inline annotation that keeps the selection in place: a floating pill toolbar, 15 tools, adjustable color / width / style, one-click copy
+- Full editor with arrows, shapes, freehand, text, mosaic and blur, crop, watermark, and background
+- Scrolling capture stitched frame by frame, with fixed-header dedup and a live progress preview
+- GIF recording with countdown, pause and resume, trim, size and frame-rate presets, exported as an endless loop
+- Offline OCR and QR detection
+- Pins, recent-capture history, and output to clipboard, file, or the system share sheet
+- Global shortcuts registered with Carbon, recordable in Settings
+- 15 languages, fully offline
+
+### Changed
+
+- Ships as a universal binary for Apple Silicon and Intel, with no third-party dependencies
+- Settings window follows the system appearance and uses a native sidebar layout

@@ -122,8 +122,9 @@
 
 - 版本号的唯一来源是 git tag（`v0.2.0`）。app 内版本在打包时由 tag 派生写入 `Info.plist`，
   禁止在源码里手填版本号；`package.sh` 里的 `0.1.0` 只是无 tag 的本地构建兜底。
-- `release/v<版本>.md`：开发过程的改动记录，中文正文，按 `Added` / `Changed` / `Fixed` 三节组织，
-  读者是代理。文件名必须与 tag 同名（tag `v0.2.0` → `release/v0.2.0.md`）。
+- `release/v<版本>.md`：开发过程的改动记录，中文正文，按 `Added` / `Changed` / `Fixed` 分类组织，
+  无该类的实际改动时省略整节，禁止为凑结构写空内容；读者是代理。文件名必须与 tag 同名
+  （tag `v0.2.0` → `release/v0.2.0.md`）。
 - `CHANGELOG.log`：仓库根，英文正文，同一组三节，读者是 Release 页面的用户。
   内容必须由对应的 `release/v<版本>.md` 取舍、简化而来，禁止逐条搬运，禁止与其独立手写。
   新版本段落必须置于文件最上方。
