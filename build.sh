@@ -17,7 +17,6 @@ for (( i = 1; i <= ${#args}; i++ )); do
         -c=*|--configuration=*) config="${args[$i]#*=}" ;;
     esac
 done
-product=".build/$config/NextCap"
 
 # Universal by default so one artifact runs on Apple Silicon and Intel alike;
 # an explicit --arch from the caller wins. SwiftPM links the two slices into
@@ -38,6 +37,14 @@ if [[ -d "$sdk" ]]; then
 else
     sdk_args=()
 fi
+
+# SwiftPM does not always publish .build/<config>: under the Xcode toolchain a
+# universal build lands in .build/apple/Products/<Config> and leaves no
+# symlink behind, so the product path has to come from SwiftPM rather than a
+# guess that only holds on the CLT layout.
+bin_dir=$(swift build --show-bin-path "${sdk_args[@]}" "${archs[@]}" "$@" 2>/dev/null) \
+    || bin_dir=".build/$config"
+product="$bin_dir/NextCap"
 
 if ! swift build "${sdk_args[@]}" "${archs[@]}" "$@"; then
     linked=$(stat -f '%Sm' -t '%Y-%m-%d %H:%M:%S' "$product" 2>/dev/null || echo 'never')

@@ -7,12 +7,18 @@ cd "$(dirname "$0")"
 
 ./build.sh -c release
 
+# Under the Xcode toolchain a universal product lands in apple/Products/Release
+# and .build/release is not guaranteed to exist, so resolve the directory from
+# SwiftPM with the same architecture flags build.sh used.
+bin_dir=$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path 2>/dev/null) \
+    || bin_dir=.build/release
+
 bundle_id=com.vorssaint.nextcap
 version=0.1.0
 app=.build/release/NextCap.app
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp .build/release/NextCap "$app/Contents/MacOS/"
+mkdir -p "$(dirname "$app")" "$app/Contents/MacOS" "$app/Contents/Resources"
+cp "$bin_dir/NextCap" "$app/Contents/MacOS/"
 
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
