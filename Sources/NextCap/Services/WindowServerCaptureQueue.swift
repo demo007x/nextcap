@@ -51,7 +51,7 @@ final class WindowServerCaptureQueue: @unchecked Sendable {
     private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "nextcap",
                                     category: "window-capture")
 
-    private let queue = DispatchQueue(label: "com.demo007x.nextcap.window-capture", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "com.nextcap.app.window-capture", qos: .userInitiated)
     private let lock = NSLock()
     private let now: () -> TimeInterval
     private let checkPermission: () -> Void

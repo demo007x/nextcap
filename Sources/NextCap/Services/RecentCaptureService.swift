@@ -25,7 +25,7 @@ final class RecentCaptureService: NSObject, ObservableObject, NSWindowDelegate {
 
     private let manager = FileManager.default
     private let hotkey = QuickToolHotkey(id: 21)
-    private let queue = DispatchQueue(label: "com.demo007x.nextcap.utils.recent-captures",
+    private let queue = DispatchQueue(label: "com.nextcap.app.recent-captures",
                                       qos: .utility)
     private let generationLock = NSLock()
     private let thumbnailCache = NSCache<NSString, NSImage>()

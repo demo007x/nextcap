@@ -73,7 +73,7 @@
 
 ## 📥 安装
 
-1. 从 [Releases](https://github.com/demo007x/nextcap/releases) 下载最新的 `NextCap-<版本>-universal.dmg`
+1. 从 [Releases](https://github.com/demo007x/nextcap/releases/latest) 下载最新的 `NextCap-<版本>-universal.dmg`
 2. 打开 dmg，把 NextCap 拖进 Applications
 3. 启动后点菜单栏图标即可开始
 
@@ -171,7 +171,7 @@ NextCap 完全离线：没有账号、没有分析、没有遥测，也没有任
 在菜单栏退出 NextCap，从 Applications 拖进废纸篓。想连数据一起清掉：
 
 ```sh
-rm -rf ~/Library/Application\ Support/com.demo007x.nextcap
+rm -rf ~/Library/Application\ Support/com.nextcap.app
 ```
 
 ## 📁 项目结构

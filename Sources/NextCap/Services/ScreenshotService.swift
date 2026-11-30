@@ -925,7 +925,7 @@ final class ScreenshotService: ObservableObject {
 /// without holding a full-resolution screenshot in memory while the app rests.
 enum ScreenshotLastCaptureStore {
     private static let writeQueue = DispatchQueue(
-        label: "com.demo007x.nextcap.utils.latest-screenshot",
+        label: "com.nextcap.app.latest-screenshot",
         qos: .utility)
     private static let stateLock = NSLock()
     private static var generation = 0

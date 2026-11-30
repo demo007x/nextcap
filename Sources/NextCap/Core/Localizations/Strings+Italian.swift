@@ -936,7 +936,6 @@ extension Strings {
         discordIntroJoinButton: "Entra nella community su Discord",
         communityIntroTitle: "Guarda tutto prima degli altri",
         communityIntroMessage: "Chi mi seguiva già su X ha visto molte novità di questo aggiornamento prima di tutti. Lì pubblico anteprime di ciò che arriverà e mostro come funziona, così conosci già le basi prima ancora dell’uscita dell’aggiornamento. Seguimi e scopri cosa arriverà!",
-        communityIntroFollowButton: "Segui @demo007x su X",
         homebrewOfficialIntroTitle: "Ora nel catalogo ufficiale di Homebrew",
         homebrewOfficialIntroMessage: "NextCap ora può essere installato direttamente dal catalogo ufficiale di Homebrew.",
         homebrewOfficialIntroInstallLabel: "Nuova installazione",

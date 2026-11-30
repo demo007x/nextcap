@@ -73,7 +73,7 @@ Most screenshot tools are either bloated subscription suites, or charge separate
 
 ## 📥 Install
 
-1. Download the latest `NextCap-<version>-universal.dmg` from [Releases](https://github.com/demo007x/nextcap/releases).
+1. Download the latest `NextCap-<version>-universal.dmg` from [Releases](https://github.com/demo007x/nextcap/releases/latest).
 2. Open the dmg and drag NextCap into Applications.
 3. Launch it and click the menu bar icon to start.
 
@@ -171,7 +171,7 @@ NextCap is fully offline: no account, no analytics, no telemetry, and no network
 Quit NextCap from the menu bar and drag it from Applications to the Trash. To remove its data as well:
 
 ```sh
-rm -rf ~/Library/Application\ Support/com.demo007x.nextcap
+rm -rf ~/Library/Application\ Support/com.nextcap.app
 ```
 
 ## 📁 Project layout

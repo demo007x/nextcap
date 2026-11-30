@@ -936,7 +936,6 @@ extension Strings {
         discordIntroJoinButton: "加入 Discord 社区",
         communityIntroTitle: "抢先看到每个新功能",
         communityIntroMessage: "已经在 X 上关注我的人，早在其他人之前就看到了这次更新中的多项变化。我会在那里发布即将推出的新功能预览并展示使用方法，让你在更新发布前就了解基本操作。关注我，提前看看接下来会有什么！",
-        communityIntroFollowButton: "在 X 上关注 @demo007x",
         homebrewOfficialIntroTitle: "现已加入 Homebrew 官方目录",
         homebrewOfficialIntroMessage: "现在可以直接从 Homebrew 官方目录安装 NextCap。",
         homebrewOfficialIntroInstallLabel: "全新安装",
