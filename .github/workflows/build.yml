@@ -3,11 +3,12 @@ name: Build
 on: 
   push:
     branches: [ main ]
+    tags: [ "v*" ]
   pull_request:
   workflow_dispatch: 
 
 permissions: 
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -58,3 +59,33 @@ jobs:
           name: NextCap-${{ github.sha }}
           path: dist/NextCap
           if-no-files-found: error
+
+      # 只有打 v* 标签才出安装包，普通 push / PR 不浪费 runner 分钟。
+      - name: Bundle .app
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: ./package.sh
+
+      - name: Zip bundle
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: ditto -c -k --keepParent .build/release/NextCap.app "NextCap-${GITHUB_REF_NAME}-universal.zip"
+
+      # 拖拽安装：dmg 里放 app 和 /Applications 软链，用户只需拖一下。
+      - name: Build dmg
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          mkdir -p dist/dmg
+          cp -R .build/release/NextCap.app dist/dmg/
+          ln -s /Applications dist/dmg/Applications
+          hdiutil create -volname "NextCap ${GITHUB_REF_NAME}" -srcfolder dist/dmg -ov -format UDZO \
+            "NextCap-${GITHUB_REF_NAME}-universal.dmg"
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            "NextCap-${GITHUB_REF_NAME}-universal.dmg" \
+            "NextCap-${GITHUB_REF_NAME}-universal.zip" \
+            --title "NextCap $GITHUB_REF_NAME" \
+            --generate-notes
