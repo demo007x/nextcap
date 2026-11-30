@@ -32,11 +32,15 @@ done
 # A failed build must never read as a success. swift build's diagnostics come
 # colored, so a grep for ": error:" finds none of them; the exit code is the
 # only thing to trust, and it is what this script returns.
-if ! swift build --sdk /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk "${archs[@]}" "$@"; then
-    linked=$(stat -f '%Sm' -t '%Y-%m-%d %H:%M:%S' "$product" 2>/dev/null || echo 'never')
-    print -u2 -- "✗ BUILD FAILED: ${product} was not updated (last linked ${linked})"
-    exit 1
+sdk=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
+if [[ -d "$sdk"]]; then
+    sdk_args=(--sdk "$sdk")
+else 
+    sdk_args=()
 fi
+
+if ! swift build "${sdk_args[@]}" "${archs[@]}" "$@" ;then
+
 if [[ ! -f "$product" ]]; then
     print -u2 -- "✗ BUILD PRODUCED NO BINARY at ${product}"
     exit 1

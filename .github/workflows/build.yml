@@ -1,0 +1,50 @@
+name: Build
+
+on: 
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch: 
+
+permissions: 
+  contents: read
+
+jobs:
+  build:
+    name: universal binary
+    runs-on: macos-15    # arm64 runner；
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          sw_vers
+          swift --version
+          xcodebuild -version
+
+      - name: Cache SwiftPM
+        uses: actions/cache@v4
+        with:
+          path: |
+            .build
+            ~/.swiftpm
+          key: ${{ runner.os }}-${{ runner.arch }}-swiftpm-${{ hashFiles('Package.swift') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-swiftpm-
+
+      - name: Build release (universal)
+        run: ./build.sh -c release
+
+      - name: Verify both slices
+        run: |
+          lipo -archs .build/release/NextCap | tee archs.txt
+          grep -q arm64 archs.txt
+          grep -q x86_64 archs.txt
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: NextCap-${{ github.sha }}
+          path: .build/release/NextCap
+          if-no-files-found: error

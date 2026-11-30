@@ -92,7 +92,7 @@
 **环境要求**：macOS 14+ · Apple Silicon 与 Intel（构建产物为通用二进制）· Xcode Command Line Tools
 
 ```sh
-git clone https://github.com/demo07/NextCap.git
+git clone https://github.com/demo007x/nextcap.git
 cd NextCap
 ./build.sh             # debug
 ./build.sh -c release  # release
