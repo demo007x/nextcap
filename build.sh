@@ -19,10 +19,20 @@ for (( i = 1; i <= ${#args}; i++ )); do
 done
 product=".build/$config/NextCap"
 
+# Universal by default so one artifact runs on Apple Silicon and Intel alike;
+# an explicit --arch from the caller wins. SwiftPM links the two slices into
+# one Mach-O, so packaging needs no extra step.
+archs=(--arch arm64 --arch x86_64)
+for arg in "$@"; do
+    case "$arg" in
+        --arch|--arch=*) archs=() ; break ;;
+    esac
+done
+
 # A failed build must never read as a success. swift build's diagnostics come
 # colored, so a grep for ": error:" finds none of them; the exit code is the
 # only thing to trust, and it is what this script returns.
-if ! swift build --sdk /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk "$@"; then
+if ! swift build --sdk /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk "${archs[@]}" "$@"; then
     linked=$(stat -f '%Sm' -t '%Y-%m-%d %H:%M:%S' "$product" 2>/dev/null || echo 'never')
     print -u2 -- "✗ BUILD FAILED: ${product} was not updated (last linked ${linked})"
     exit 1
@@ -31,7 +41,8 @@ if [[ ! -f "$product" ]]; then
     print -u2 -- "✗ BUILD PRODUCED NO BINARY at ${product}"
     exit 1
 fi
-print -- "✓ built ${product}  $(stat -f '%Sm' -t '%Y-%m-%d %H:%M:%S' "$product")  $(stat -f '%z' "$product") bytes"
+slices=$(lipo -archs "$product" 2>/dev/null | tr ' ' '+')
+print -- "✓ built ${product}  $(stat -f '%Sm' -t '%Y-%m-%d %H:%M:%S' "$product")  $(stat -f '%z' "$product") bytes  [${slices:-unknown}]"
 
 # A source newer than the binary means it was not relinked: nothing changed
 # (harmless), or a file is not part of the target (not harmless). Check before

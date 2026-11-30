@@ -55,7 +55,8 @@ test_exit=0
 (cd "$work" && NEXTCAP_SELFTEST=1 "$bin" > selftest_stdout.log 2>&1) || test_exit=$?
 if (( test_exit == 0 )) && grep -q "全部通过" "$work/selftest_results.log"; then
     passed=$(grep -c "\[PASS\]" "$work/selftest_results.log")
-    print -- "✓ bundle verified: $app (self-test $passed/$passed through the bundle binary)"
+    slices=$(lipo -archs "$app/Contents/MacOS/NextCap" | tr ' ' '+')
+    print -- "✓ bundle verified: $app (self-test $passed/$passed through the bundle binary, [$slices])"
     print -- "  note: the bundle stores its data under its bundle id ($bundle_id),"
     print -- "  so the bare binary's caches (recent captures, copied files) start fresh."
     print -- "  double-click launch is worth one manual check after packaging."

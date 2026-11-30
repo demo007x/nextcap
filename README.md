@@ -8,7 +8,7 @@
 纯 AppKit + SwiftUI，零第三方依赖，离线可用。
 
 [![Platform](https://img.shields.io/badge/platform-macOS%2014%2B-black?logo=apple&logoColor=white)](#-快速开始)
-[![Arch](https://img.shields.io/badge/arch-Apple%20Silicon-orange?logo=arm&logoColor=white)](#-快速开始)
+[![Arch](https://img.shields.io/badge/arch-arm64%20%2B%20x86__64-orange?logo=apple&logoColor=white)](#-快速开始)
 [![Swift](https://img.shields.io/badge/Swift-5.9-F05138?logo=swift&logoColor=white)](Package.swift)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-success)](#-项目结构)
 [![i18n](https://img.shields.io/badge/languages-15-lightgrey)](#-功能)
@@ -89,7 +89,7 @@
 
 ## 🚀 快速开始
 
-**环境要求**：Apple Silicon · macOS 14+ · Xcode Command Line Tools
+**环境要求**：macOS 14+ · Apple Silicon 与 Intel（构建产物为通用二进制）· Xcode Command Line Tools
 
 ```sh
 git clone https://github.com/demo07/NextCap.git
@@ -101,7 +101,7 @@ cd NextCap
 
 启动后常驻菜单栏，点图标即可开始；首次截图时系统会请求屏幕录制权限。
 
-> `build.sh` 显式指定 SDK：CLT-only 环境配新版 SDK 时缺少 SwiftUI 宏插件（`SwiftUIMacros`），脚本已规避。装有完整 Xcode 时也可直接 `swift build`。
+> `build.sh` 默认同时编译 `arm64` 与 `x86_64` 并链接成通用二进制；传 `--arch` 可指定单一架构。脚本显式指定 SDK：CLT-only 环境配新版 SDK 时缺少 SwiftUI 宏插件（`SwiftUIMacros`），脚本已规避。装有完整 Xcode 时也可直接 `swift build`。
 
 ## 🧪 测试
 
