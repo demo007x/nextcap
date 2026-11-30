@@ -1,95 +1,104 @@
 <div align="center">
 
+[中文](README.zh-CN.md) · **English**
+
 # ⛳️ NextCap
 
-**一个菜单栏图标，装下截图、滚动长图与 GIF 录制的独立 macOS 工具**
+**Screenshots, scrolling captures, and GIF recording in one menu bar icon**
 
-框选 → 标注 → 复制，一气呵成；长网页能滚动拼接，动效演示能录成无限循环 GIF。
-纯 AppKit + SwiftUI，零第三方依赖，离线可用。
+Frame, annotate, copy — in one motion. Stitch long pages by scrolling; turn motion demos into looping GIFs.
+Pure AppKit + SwiftUI, zero third-party dependencies, fully offline.
 
-[![Platform](https://img.shields.io/badge/platform-macOS%2014%2B-black?logo=apple&logoColor=white)](#-快速开始)
-[![Arch](https://img.shields.io/badge/arch-arm64%20%2B%20x86__64-orange?logo=apple&logoColor=white)](#-快速开始)
+[![Platform](https://img.shields.io/badge/platform-macOS%2014%2B-black?logo=apple&logoColor=white)](#-getting-started)
+[![Arch](https://img.shields.io/badge/arch-arm64%20%2B%20x86__64-orange?logo=apple&logoColor=white)](#-getting-started)
 [![Swift](https://img.shields.io/badge/Swift-5.9-F05138?logo=swift&logoColor=white)](Package.swift)
-[![Dependencies](https://img.shields.io/badge/dependencies-0-success)](#-项目结构)
-[![i18n](https://img.shields.io/badge/languages-15-lightgrey)](#-功能)
-[![Tests](https://img.shields.io/badge/selftest-passing-brightgreen?logo=githubactions&logoColor=white)](#-测试)
-[![License](https://img.shields.io/badge/license-GPL--3.0--or--later-green)](#-许可)
+[![Dependencies](https://img.shields.io/badge/dependencies-0-success)](#-project-layout)
+[![i18n](https://img.shields.io/badge/languages-15-lightgrey)](#-features)
+[![Tests](https://img.shields.io/badge/selftest-passing-brightgreen?logo=githubactions&logoColor=white)](#-testing)
+[![License](https://img.shields.io/badge/license-GPL--3.0--or--later-green)](#-license)
 
-<img src="docs/assets/editor-inline-arrow.png" alt="NextCap 就地标注:框选后选区钉在原地,胶囊工具条贴边悬浮" width="720"/>
+<img src="docs/assets/editor-inline-arrow.png" alt="NextCap inline annotation: the selection stays pinned and the pill toolbar floats along its edge" width="720"/>
 
-*框选完成，选区钉在原地——15 种标注工具、颜色粗细样式就地可调，✓ 一键复制。*
+*The selection stays pinned once you release — 15 annotation tools with inline color and width, one click on ✓ to copy.*
 
 </div>
 
 ---
 
-## 🤔 为什么做 NextCap
+## 🤔 Why NextCap
 
-市面上的截图工具要么塞满订阅制功能，要么长图、GIF、标注各收一份钱。NextCap 把三件最高频的事做进一个免费的菜单栏图标：
+Most screenshot tools are either bloated subscription suites, or charge separately for long captures, GIFs, and annotations. NextCap puts the three most frequent jobs into one free menu bar icon:
 
-- **快**：冻结屏幕 → 框选 → 松手即标注，不用等任何窗口弹起
-- **全**：长图拼接、GIF 录制、OCR、贴图、15 语言界面，全在本地完成
-- **轻**：单文件可执行程序，零依赖、零订阅、零遥测
+- **Fast**: freeze the screen → frame → annotate on release, with no window pop-up in between
+- **Complete**: scrolling stitch, GIF recording, OCR, pins, and a 15-language UI, all done locally
+- **Light**: a single executable, zero dependencies, zero subscriptions, zero telemetry
 
-> NextCap 从 [vorssaint-utils](https://github.com/vorssaint/vorssaint-utils) 的截图核心（约 17,500 行）抽离而来，剥离了十余个功能模块的耦合，作为独立单功能应用继续开发。
+> NextCap is extracted from the capture core of [vorssaint-utils](https://github.com/vorssaint/vorssaint-utils) (about 17,500 lines), decoupled from a dozen feature modules, and continues as a standalone single-purpose app.
 
-## ✨ 功能
+## ✨ Features
 
-| | 功能 | 一句话 |
+| | Feature | In one line |
 |---|---|---|
-| 📸 | **区域截图** | 冻结屏幕 → 框选，窗口吸附高亮、像素放大镜、取色 |
-| 🪟 | **窗口 / 全屏截图** | 点击窗口捕获其自身缓冲，圆角完整、不串入邻窗 |
-| 🧵 | **滚动截图** | 自动/手动滚动，逐帧对比拼接成长图，向上向下都支持 |
-| 🎥 | **录制 GIF** | 框选区域，倒计时后录制，裁剪后导出无限循环 GIF（≤60 秒） |
-| 🖍️ | **就地标注** | 框选后选区钉在原地，胶囊工具条贴边悬浮，标注完成直接复制 |
-| ✏️ | **编辑标注** | 箭头、形状、画笔、文字、马赛克/模糊、裁剪、水印、背景 |
-| 📌 | **贴图 / 历史** | 贴图（Pin）、快速预览、最近截图历史窗口 |
-| 🔗 | **分享** | 复制到剪贴板、保存文件、系统分享面板 |
-| 🔍 | **OCR 文字识别** | 离线 Vision 识别 + 二维码检测 |
-| ⌨️ | **全局快捷键** | Carbon 注册，可在设置页内录制自定义 |
-| 🌐 | **多语言** | 15 种语言界面，离线字符串表 |
+| 📸 | **Region capture** | Freeze the screen → frame, with window snapping, a pixel magnifier, and a color picker |
+| 🪟 | **Window / full-screen capture** | Captures the window's own buffer, so corners stay round and neighbors never leak in |
+| 🧵 | **Scrolling capture** | Automatic or manual scrolling, stitched frame by frame into a long image, both directions |
+| 🎥 | **GIF recording** | Frame a region, record after a countdown, trim, and export a looping GIF (≤ 60 s) |
+| 🖍️ | **Inline annotation** | The selection stays pinned, the pill toolbar floats along its edge, copy straight from there |
+| ✏️ | **Full editing** | Arrows, shapes, freehand, text, mosaic/blur, crop, watermark, background |
+| 📌 | **Pins & history** | Pin to screen, quick preview, recent-capture window |
+| 🔗 | **Sharing** | Copy to clipboard, save to file, system share sheet |
+| 🔍 | **OCR** | Offline Vision text recognition plus QR detection |
+| ⌨️ | **Global shortcuts** | Registered with Carbon, customizable by recording in Settings |
+| 🌐 | **Localization** | 15 languages, offline string tables |
 
 <details open>
-<summary><strong>🖍️ 就地标注——默认主路径</strong></summary>
+<summary><strong>🖍️ Inline annotation — the default path</strong></summary>
 
-- 胶囊工具条：撤销 / 15 种标注工具 / 溢出菜单（存储、贴图、分享）/「录制」「滚动截图」一键切换（复用当前选区）/ ✕ 取消 / ✓ 复制完成
-- 上下文选项行：颜色、粗细、样式；选区贴近屏幕底部时工具条自动移到上方
-- 开启自动拷贝/自动存储时仍先执行动作并弹短暂确认浮窗；事后重编（贴图右键编辑、编辑最新截屏、剪贴板/文件导入）走完整编辑窗口
-
-</details>
-
-<details>
-<summary><strong>🧵 滚动截图——长网页一屏收下</strong></summary>
-
-- 逐帧对比拼接，固定页头/底栏自动去重；匹配短暂失效会重锚继续
-- 滚动中选区左侧实时预览拼接进度，深色控制胶囊显示已拼接高度
-- 完成后长图在屏幕中央打开编辑卡：卡内滚动、捏合缩放、缩放条、空格/中键平移
+- Pill toolbar: undo / 15 annotation tools / overflow menu (save, pin, share) / one-click switch to "Record" and "Scrolling capture" (reusing the current selection) / ✕ cancel / ✓ copy and finish
+- Context row: color, width, style; the toolbar flips above the selection when it hugs the bottom of the screen
+- With auto-copy / auto-save on, the action still runs first and shows a brief confirmation toast; later re-edits (pin context menu, edit latest capture, clipboard/file import) go through the full editor window
 
 </details>
 
 <details>
-<summary><strong>🎥 GIF 录制——动效演示直接成片</strong></summary>
+<summary><strong>🧵 Scrolling capture — a long page in one shot</strong></summary>
 
-- 框选后 3 秒倒计时开录（可取消），选区描边保留、点击穿透
-- 暂停/继续、重新开始、停止、删除悬浮胶囊；暂停的时间不计入成片
-- 预览编辑器：拖首尾裁剪，尺寸（540/800/1200）× 流畅度（8/12/15 fps），导出无限循环 GIF
-- 临时 mp4 即用即删，不录声音、不导出视频、开始前检查磁盘余量
+- Frame-by-frame diff stitching with automatic dedup of fixed headers and footers; a temporarily lost match re-anchors and continues
+- Live stitched-progress preview to the left of the selection; a dark control pill shows the stitched height
+- When finished, the long image opens in a centered edit card: scroll inside, pinch to zoom, zoom slider, space or middle-button pan
+
+</details>
+
+<details>
+<summary><strong>🎥 GIF recording — motion demos, straight to a file</strong></summary>
+
+- Recording starts after a 3-second countdown (cancellable); the region outline stays and clicks pass through
+- Floating pill for pause/resume, restart, stop, and delete; paused time is excluded from the result
+- Preview editor: trim head and tail, size (540/800/1200) × smoothness (8/12/15 fps), export as an endless loop
+- The temporary mp4 is deleted right after use; no audio, no video export, and free disk space is checked before recording starts
 
 </details>
 
 <div align="center">
 
-| 浅色 | 深色 |
+| Light | Dark |
 |---|---|
-| ![设置窗口·浅色](docs/assets/settings-light.png) | ![设置窗口·深色](docs/assets/settings-dark.png) |
+| ![Settings · light](docs/assets/settings-light.png) | ![Settings · dark](docs/assets/settings-dark.png) |
 
-*原生系统设置风格的偏好窗口，五分类侧边栏，跟随系统外观。*
+*A native-style preferences window with a five-category sidebar that follows the system appearance.*
 
 </div>
 
-## 🚀 快速开始
+## 🚀 Getting Started
 
-**环境要求**：macOS 14+ · Apple Silicon 与 Intel（构建产物为通用二进制）· Xcode Command Line Tools
+**Install from the release**
+
+1. Download the latest `NextCap-<version>-universal.dmg` from [Releases](https://github.com/demo007x/nextcap/releases)
+2. Open the dmg and drag NextCap into Applications
+3. The app is ad-hoc signed and not notarized, so Gatekeeper blocks the first launch: **right-click the icon in Applications → Open**, or run
+   `xattr -dr com.apple.quarantine /Applications/NextCap.app`
+
+**Build from source**: macOS 14+ · Apple Silicon and Intel (universal binary) · Xcode Command Line Tools
 
 ```sh
 git clone https://github.com/demo007x/nextcap.git
@@ -99,107 +108,107 @@ cd NextCap
 .build/debug/NextCap
 ```
 
-启动后常驻菜单栏，点图标即可开始；首次截图时系统会请求屏幕录制权限。
+It lives in the menu bar after launch; click the icon to start. The first capture triggers the system screen-recording prompt.
 
-> `build.sh` 默认同时编译 `arm64` 与 `x86_64` 并链接成通用二进制；传 `--arch` 可指定单一架构。脚本显式指定 SDK：CLT-only 环境配新版 SDK 时缺少 SwiftUI 宏插件（`SwiftUIMacros`），脚本已规避。装有完整 Xcode 时也可直接 `swift build`。
+> `build.sh` builds `arm64` and `x86_64` together and links them into a universal binary by default; pass `--arch` to build a single slice. The script pins the SDK explicitly: with Command Line Tools only, a newer SDK lacks the SwiftUI macro plugin (`SwiftUIMacros`), which the script already works around. With a full Xcode installed, plain `swift build` works too.
 
-## 🧪 测试
+## 🧪 Testing
 
 ```sh
-./selftest.sh   # 无头自测,结果写入 .build/selftest/selftest_results.log
+./selftest.sh   # headless self-test, results in .build/selftest/selftest_results.log
 ```
 
-覆盖就地工具条实测布局（真实排版坐标）、快捷键切换、撤销/重做、就地导出逐像素等于原图等核心路径；自测运行在临时 HOME 中，不触碰用户偏好与剪贴板。
+Covers the inline toolbar against real laid-out coordinates, shortcut switching, undo/redo, pixel-exact inline export, and other core paths. The self-test runs in a temporary HOME and never touches your preferences or clipboard.
 
 <details>
-<summary><strong>🪝 调试钩子（环境变量，<code>Support/DebugHooks.swift</code>）</strong></summary>
+<summary><strong>🪝 Debug hooks (environment variables, <code>Support/DebugHooks.swift</code>)</strong></summary>
 
-编辑器 / 选区：
+Editor / selection:
 
-| 变量 | 作用 |
+| Variable | Effect |
 |---|---|
-| `NEXTCAP_SELFTEST=1` | 运行自测并退出（自动在临时 HOME 里重启自身） |
-| `NEXTCAP_DEMO_INLINE=1` | 用合成截图打开就地编辑器 |
-| `NEXTCAP_DEMO_WINDOWED=1` | 打开完整编辑窗口 |
-| `NEXTCAP_DEMO_POS=bottom` | 选区贴近屏幕底部（验证工具条翻到上方） |
-| `NEXTCAP_DEMO_REGION=x,y,w,h` | 指定选区（Cocoa 全局坐标） |
-| `NEXTCAP_DEMO_TOOL=arrow,text,…` | 预选工具（可多个） |
-| `NEXTCAP_DEMO_TEXT=x,y,文字` | 画布上建文字标注并进入编辑；`_COMMIT=1` 直接提交，`_KEYS=1` 合成按键输入 |
-| `NEXTCAP_SELECT_RECT=x,y,w,h` | 配合 `NEXTCAP_DEMO_REAL`：程序化确认为滚动截图，验证松手交接 |
-| `NEXTCAP_SELECT_CAPTURE=x,y,w,h` | 同上，按普通截图确认 |
-| `NEXTCAP_DEMO_REAL=1` | 打开真实框选面板（完整编排路径）；`NEXTCAP_DEMO_REAL_TOOL=recording\|scrolling` 预选工具 |
+| `NEXTCAP_SELFTEST=1` | Run the self-test and exit (relaunches itself in a temporary HOME) |
+| `NEXTCAP_DEMO_INLINE=1` | Open the inline editor with a synthetic screenshot |
+| `NEXTCAP_DEMO_WINDOWED=1` | Open the full editor window |
+| `NEXTCAP_DEMO_POS=bottom` | Selection hugging the bottom edge (verifies the toolbar flips up) |
+| `NEXTCAP_DEMO_REGION=x,y,w,h` | Set the selection (global Cocoa coordinates) |
+| `NEXTCAP_DEMO_TOOL=arrow,text,…` | Preselect tools (multiple allowed) |
+| `NEXTCAP_DEMO_TEXT=x,y,text` | Create a text annotation and enter editing; `_COMMIT=1` commits immediately, `_KEYS=1` types it with synthetic key events |
+| `NEXTCAP_SELECT_RECT=x,y,w,h` | With `NEXTCAP_DEMO_REAL`: confirm programmatically as a scrolling capture to verify the hand-off |
+| `NEXTCAP_SELECT_CAPTURE=x,y,w,h` | Same, confirmed as a normal capture |
+| `NEXTCAP_DEMO_REAL=1` | Open the real selection panel (full orchestration path); `NEXTCAP_DEMO_REAL_TOOL=recording\|scrolling` preselects a tool |
 
-窗口 / 设置：
+Window / settings:
 
-| 变量 | 作用 |
+| Variable | Effect |
 |---|---|
-| `NEXTCAP_SNAPSHOT=/path/x.png` | 离屏渲染窗口到 PNG 后退出——熄屏/锁屏时也能出图 |
-| `NEXTCAP_OPEN_SETTINGS=1` | 打开设置窗口 |
-| `NEXTCAP_OPEN_SETTINGS_TAB=shortcuts\|save\|editor\|share` | 只打开指定分类 |
-| `NEXTCAP_SNAPSHOT_SETTINGS=/path/x.png` | 离屏渲染设置窗口（`_TAB` 选页、`_DARK=1` 强制深色） |
-| `NEXTCAP_OPEN_RECENT=1` | 打开最近捕捉窗口 |
+| `NEXTCAP_SNAPSHOT=/path/x.png` | Render a window offscreen to PNG and exit — works with the display asleep or locked |
+| `NEXTCAP_OPEN_SETTINGS=1` | Open the settings window |
+| `NEXTCAP_OPEN_SETTINGS_TAB=shortcuts\|save\|editor\|share` | Open one category only |
+| `NEXTCAP_SNAPSHOT_SETTINGS=/path/x.png` | Render the settings window offscreen (`_TAB` picks a page, `_DARK=1` forces dark) |
+| `NEXTCAP_OPEN_RECENT=1` | Open the recent-capture window |
 
-录制探针：
+Recording probes:
 
-| 变量 | 作用 |
+| Variable | Effect |
 |---|---|
-| `NEXTCAP_RECORD_AUTOEXPORT=/path/x.gif` | 真实录制结束后直接导出（无头校验画质） |
-| `NEXTCAP_GUIDE_PROBE=1` | 单独显示录制区域描边 |
-| `NEXTCAP_RECORD_PROBE=1` | 自建动态窗口 → 真实采集 → 导出 GIF → 回读校验 |
+| `NEXTCAP_RECORD_AUTOEXPORT=/path/x.gif` | Export right after a real recording (headless quality check) |
+| `NEXTCAP_GUIDE_PROBE=1` | Show the recording-region outline alone |
+| `NEXTCAP_RECORD_PROBE=1` | Build an animated window → real capture → GIF export → read-back check |
 
-滚动探针：
+Scrolling probes:
 
-| 变量 | 作用 |
+| Variable | Effect |
 |---|---|
-| `NEXTCAP_SCROLL_PROBE=down\|up\|up-header` | 真实流程向下/向上拼接并逐像素校验，输出 `RESULT MATCH` |
-| `NEXTCAP_SCROLL_PROBE_PREVIEW=1` / `_EDITOR=1` | 配合探针截取滚动预览 / 完成后编辑卡 |
-| `NEXTCAP_SCROLL_PROBE_WHEEL=1` / `_PAN=middle\|space` / `_SLIDER=1` | 校验滚轮、画布平移、缩放滑块 |
+| `NEXTCAP_SCROLL_PROBE=down\|up\|up-header` | Run the real stitching flow downward/upward and verify pixel by pixel, printing `RESULT MATCH` |
+| `NEXTCAP_SCROLL_PROBE_PREVIEW=1` / `_EDITOR=1` | Capture the scrolling preview / the edit card after completion |
+| `NEXTCAP_SCROLL_PROBE_WHEEL=1` / `_PAN=middle\|space` / `_SLIDER=1` | Verify wheel scrolling, canvas panning, and the zoom slider |
 
-合成截图带 `synthetic` 标记，永远不会写进最近捕捉历史。
+Synthetic captures carry a `synthetic` marker and never enter recent-capture history.
 
 </details>
 
-## 🔐 权限
+## 🔐 Permissions
 
-| 权限 | 用途 |
+| Permission | Why |
 |---|---|
-| 🖥️ 屏幕录制 | 首次截图时系统弹窗申请 |
-| ♿ 辅助功能（可选） | 窗口吸附确认与滚动截图的键盘滚动 |
+| 🖥️ Screen Recording | Requested by the system on the first capture |
+| ♿ Accessibility (optional) | Window snapping confirmation and keyboard scrolling in scrolling capture |
 
-## 📁 项目结构
+## 📁 Project Layout
 
 ```
 Sources/NextCap/
-├── App/            菜单栏入口（MenuBarExtra + Settings）
-├── Core/           快捷键角色表、偏好键、本地化（15 语言全量字符串）
-├── Services/       采集引擎、区域选择、滚动拼接、编辑器、渲染、分享、OCR、录屏/GIF 导出
-├── UI/             编辑器视图、系统风格设置窗口、历史窗口
-└── Support/        自测、调试钩子与探针
+├── App/            Menu bar entry (MenuBarExtra + Settings)
+├── Core/           Shortcut roles, preference keys, localization (15 full string tables)
+├── Services/       Capture engine, region selection, scrolling stitch, editor, renderer, sharing, OCR, recording/GIF export
+├── UI/             Editor views, native-style settings window, history window
+└── Support/        Self-test, debug hooks, and probes
 ```
 
-| 文档 | 内容 |
+| Document | Content |
 |---|---|
-| `AGENTS.md` | 开发规范与硬约束 |
-| `docs/capture-handoff.md` | 捕获交接闪屏：问题、原因、解决方案 |
+| `AGENTS.md` | Development rules and hard constraints |
+| `docs/capture-handoff.md` | Capture hand-off flicker: problem, cause, solution |
 
-## 🗺 设计边界
+## 🗺 Scope & trade-offs
 
-刻意不做的事，也是这个项目的取舍：
+What this project deliberately does not do:
 
-- 不做音频录制与视频导出——录屏只保留 GIF 这一个出口
-- 不做云端同步、账号体系与订阅
-- 不内置取色器独立工具、灵动岛与文件暂存架（相关调用点已替换为等价降级实现）
+- No audio recording or video export — GIF is the only recording output
+- No cloud sync, accounts, or subscriptions
+- No standalone color picker, Dynamic Island, or file shelf (those call sites fall back to equivalent simpler behavior)
 
-## 🤝 贡献
+## 🤝 Contributing
 
-Issue 与 PR 都欢迎。动手前请先读 [AGENTS.md](AGENTS.md)——它规定了构建验收（`./build.sh` + `./selftest.sh`）、界面交接不闪屏等硬约束；UI 变更需要真机确认。
+Issues and PRs are welcome. Read [AGENTS.md](AGENTS.md) first — it defines the build gate (`./build.sh` + `./selftest.sh`), the no-flicker hand-off constraint, and requires real-device confirmation for UI changes.
 
-## 📄 许可
+## 📄 License
 
-[GPL-3.0-or-later](LICENSE)，与上游一致。截图功能原始实现版权归 [Vorssaint](https://github.com/vorssaint/vorssaint-utils) 所有；本项目的适配与裁剪部分同样以 GPL-3.0 发布。
+[GPL-3.0-or-later](LICENSE), same as upstream. The original screenshot implementation is copyright [Vorssaint](https://github.com/vorssaint/vorssaint-utils); this project's adaptation and trimming are likewise released under GPL-3.0.
 
 <div align="center">
 
-**如果 NextCap 帮你省了时间，欢迎点一个 Star ⭐️**
+**If NextCap saves you time, a star is appreciated ⭐️**
 
 </div>
