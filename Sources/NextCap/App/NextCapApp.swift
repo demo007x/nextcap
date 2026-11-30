@@ -52,7 +52,7 @@ struct NextCapApp: App {
             }
             .keyboardShortcut("q")
         } label: {
-            Image(systemName: "scissors")
+            Image(systemName: "square.on.square")
         }
 
         Window(general.panelSettings, id: "settings") {

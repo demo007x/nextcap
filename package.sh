@@ -35,52 +35,9 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# The icon: the menu bar's scissors on a blue rounded card, drawn once at
-# 1024 and resized into an iconset. Kept in a scratch directory; the icns
-# lands in the bundle.
-scratch=.build/release/iconwork
-rm -rf "$scratch"
-mkdir -p "$scratch/icon.iconset"
-cat > "$scratch/icon.swift" <<'SWIFT'
-import AppKit
-
-let size: CGFloat = 1024
-let image = NSImage(size: NSSize(width: size, height: size))
-image.lockFocus()
-let card = CGRect(x: 100, y: 100, width: 824, height: 824)
-let path = NSBezierPath(roundedRect: card, xRadius: 185, yRadius: 185)
-path.addClip()
-if let gradient = NSGradient(starting: NSColor(red: 0.16, green: 0.52, blue: 1, alpha: 1),
-                             ending: NSColor(red: 0.04, green: 0.30, blue: 0.82, alpha: 1)) {
-    gradient.draw(in: path, angle: -90)
-}
-if let scissors = NSImage(systemSymbolName: "scissors", accessibilityDescription: nil) {
-    let config = NSImage.SymbolConfiguration(pointSize: 360, weight: .medium)
-    let sized = scissors.withSymbolConfiguration(config)!
-    let tinted = sized.copy() as! NSImage
-    tinted.lockFocus()
-    NSColor.white.set()
-    NSRect(origin: .zero, size: tinted.size).fill(using: .sourceAtop)
-    tinted.unlockFocus()
-    let side = max(tinted.size.width, tinted.size.height)
-    let scale = 380 / side
-    let draw = NSSize(width: tinted.size.width * scale, height: tinted.size.height * scale)
-    tinted.draw(in: CGRect(x: card.midX - draw.width / 2, y: card.midY - draw.height / 2,
-                           width: draw.width, height: draw.height))
-}
-image.unlockFocus()
-let rep = NSBitmapImageRep(data: image.tiffRepresentation!)!
-try! rep.representation(using: .png, properties: [:])!
-    .write(to: URL(fileURLWithPath: CommandLine.arguments[1]))
-SWIFT
-swift "$scratch/icon.swift" "$scratch/master.png"
-for spec in 16 32 128 256 512; do
-    sips -z $spec $spec "$scratch/master.png" --out "$scratch/icon.iconset/icon_${spec}x${spec}.png" > /dev/null
-    double=$((spec * 2))
-    sips -z $double $double "$scratch/master.png" --out "$scratch/icon.iconset/icon_${spec}x${spec}@2x.png" > /dev/null
-done
-iconutil -c icns "$scratch/icon.iconset" -o "$app/Contents/Resources/NextCap.icns"
-rm -rf "$scratch"
+# The icon is a checked-in asset, so every build ships exactly the same art
+# and other consumers (README, site, signing) can use the same files.
+cp Resources/NextCap.icns "$app/Contents/Resources/NextCap.icns"
 
 codesign --force --sign - "$app"
 
