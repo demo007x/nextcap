@@ -132,7 +132,7 @@ cd NextCap
 | `NEXTCAP_SNAPSHOT=/path/x.png` | 离屏渲染窗口到 PNG 后退出——熄屏 / 锁屏时也能出图 |
 | `NEXTCAP_OPEN_SETTINGS=1` | 打开设置窗口 |
 | `NEXTCAP_OPEN_SETTINGS_TAB=shortcuts\|save\|editor` | 只打开指定分类 |
-| `NEXTCAP_SNAPSHOT_SETTINGS=/path/x.png` | 离屏渲染设置窗口（`_TAB` 选页、`_DARK=1` 强制深色） |
+| `NEXTCAP_SNAPSHOT_SETTINGS=/path/x.png` | 显示设置窗口、等首次绘制后渲染到文件并退出——需要可用显示器（`_TAB` 选页、`_DARK=1` 强制深色） |
 | `NEXTCAP_OPEN_RECENT=1` | 打开最近捕捉窗口 |
 
 录制探针：

@@ -73,16 +73,17 @@ enum InlineToolbarStyle {
     }
 
     /// The width of the first pill showing `visible` tools, with the overflow
-    /// button when `hasOverflow`. The recording and scrolling-capture buttons
-    /// and the drag handle sit in the actions zone with cancel and confirm.
+    /// button when `hasOverflow`. The watermark button, the recording and
+    /// scrolling-capture buttons and the drag handle sit in the actions zone
+    /// with cancel and confirm.
     static func pillWidth(visible: [ScreenshotSupport.Tool], hasOverflow: Bool) -> CGFloat {
         let separators = groupBoundaries(in: visible) + (hasOverflow ? 1 : 0) + 2
-        let items = CGFloat(visible.count + separators + (hasOverflow ? 1 : 0) + 5)
+        let items = CGFloat(visible.count + separators + (hasOverflow ? 1 : 0) + 6)
         return pillPaddingH * 2
             + CGFloat(visible.count) * toolWidth
             + CGFloat(separators) * separatorWidth
             + (hasOverflow ? moreWidth : 0)
-            + toolWidth * 2
+            + toolWidth * 3
             + actionSize * 2
             + gripWidth
             + (items - 1) * toolSpacing

@@ -203,8 +203,9 @@ enum DebugHooks {
         }
         if let settingsSnapshot = environment["NEXTCAP_SNAPSHOT_SETTINGS"] {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                // 离屏渲染设置窗口（同 NEXTCAP_SNAPSHOT：锁屏/熄屏也能出图）。
-                // `_TAB` 选页、`_DARK=1` 强制深色，用来逐页检查外观。
+                // 渲染设置窗口到文件（`_TAB` 选页）。外观始终显式指定：
+                // README 的浅/深两张图必须与运行机的系统外观无关，否则深色
+                // 机器上浅色图也会是深色。
                 let tab: ScreenCaptureSettingsTab
                 switch environment["NEXTCAP_SNAPSHOT_SETTINGS_TAB"] {
                 case "shortcuts": tab = .shortcuts
@@ -213,11 +214,28 @@ enum DebugHooks {
                 default: tab = .general
                 }
                 let window = ScreenCaptureSettingsWindow.makeDebugWindow(tab: tab)
-                if environment["NEXTCAP_SNAPSHOT_SETTINGS_DARK"] == "1" {
-                    window.appearance = NSAppearance(named: .darkAqua)
+                window.appearance = NSAppearance(
+                    named: environment["NEXTCAP_SNAPSHOT_SETTINGS_DARK"] == "1"
+                        ? .darkAqua : .aqua)
+                if let screen = NSScreen.main {
+                    // Inset from the top-left corner: at the exact corner the
+                    // menu bar and the window titlebar overlap, so the first
+                    // row would be clipped in the shot.
+                    let snapshotCornerInset: CGFloat = 120
+                    window.setFrameTopLeftPoint(
+                        NSPoint(x: screen.visibleFrame.minX + snapshotCornerInset,
+                                y: screen.visibleFrame.maxY))
                 }
-                SelfTestSupport.snapshot(window: window, to: settingsSnapshot)
-                NSApp.terminate(nil)
+                // 开关只有在窗口真正上屏并成为 key window 后才绘制真实状态；
+                // 对从未显示的窗口 cacheDisplay 会得到默认关闭态，并在分栏线
+                // 上留下首轮布局的残影。强调色还需要应用本身被激活，命令行
+                // 启动时拿不到，开启态会画成灰底——位置仍然正确，README 接受。
+                NSApp.activate(ignoringOtherApps: true)
+                window.makeKeyAndOrderFront(nil)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                    SelfTestSupport.snapshot(window: window, to: settingsSnapshot)
+                    NSApp.terminate(nil)
+                }
             }
         }
     }

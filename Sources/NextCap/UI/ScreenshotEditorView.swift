@@ -400,6 +400,7 @@ struct ScreenshotEditorView: View {
                 inlineOverflowMenu(overflow)
             }
             inlineHairline(height: 18)
+            inlineWatermarkButton
             inlineRecordingButton
             inlineScrollingButton
             inlineCancelButton
@@ -467,6 +468,29 @@ struct ScreenshotEditorView: View {
         .screenshotSafeHelp(strings.moreTools)
         .accessibilityLabel(strings.moreTools)
         .inlineHoverName(strings.moreTools, hint: $hoverHint, enabled: !stripDragging)
+    }
+
+    /// A document-level action, not a tool: it changes the exported picture
+    /// rather than the next mark, so it sits in the actions zone and the
+    /// second level stays limited to the current mark's options.
+    private var inlineWatermarkButton: some View {
+        Button {
+            commitEditingTextIfNeeded()
+            watermarkPopoverShown.toggle()
+        } label: {
+            Image(systemName: "signature")
+                .font(.system(size: 15, weight: .medium))
+                .frame(width: InlineToolbarStyle.toolWidth, height: InlineToolbarStyle.toolHeight)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(InlineIconButtonStyle(active: model.showsWatermark))
+        .screenshotSafeHelp(strings.watermarkLabel)
+        .accessibilityLabel(strings.watermarkLabel)
+        .accessibilityAddTraits(model.showsWatermark ? .isSelected : [])
+        .inlineHoverName(strings.watermarkLabel, hint: $hoverHint, enabled: !stripDragging)
+        .popover(isPresented: $watermarkPopoverShown, arrowEdge: .bottom) {
+            ScreenshotWatermarkPopover(model: model)
+        }
     }
 
     /// Re-runs the pinned region as a scrolling capture: the editor leaves
@@ -594,7 +618,7 @@ struct ScreenshotEditorView: View {
     /// What the second level holds, in order.
     private enum InlineChipKind {
         case history, arrowStyle, sticker, blurStyle, blurTextOnly, blurLevel, spotlightDim,
-             colors, strokes, textSize, layers, shadow, watermark, crop, canvasFill, actions
+             colors, strokes, textSize, layers, shadow, crop, canvasFill, actions
     }
 
     /// One list builds the chips and tells the self-test how many to expect.
@@ -621,7 +645,6 @@ struct ScreenshotEditorView: View {
             }
             if showsLayerControls { kinds.append(.layers) }
             if inlineShowsShadow { kinds.append(.shadow) }
-            kinds.append(.watermark)
         }
         kinds.append(.actions)
         return kinds
@@ -664,7 +687,6 @@ struct ScreenshotEditorView: View {
         switch kind {
         case .blurTextOnly: model.blurTextOnly
         case .shadow: model.annotationShadowsEnabled
-        case .watermark: model.showsWatermark
         default: false
         }
     }
@@ -708,8 +730,6 @@ struct ScreenshotEditorView: View {
             }
         case .shadow:
             annotationShadowButton(showsWell: false)
-        case .watermark:
-            watermarkButton(compact: true)
         case .crop:
             HStack(spacing: 8) {
                 Button(strings.cancel) { model.tool = .select }
@@ -2334,10 +2354,9 @@ struct ScreenshotEditorView: View {
 
     @State private var backdropButtonHovered = false
 
-    private func watermarkButton(compact: Bool = false) -> some View {
+    private func watermarkButton() -> some View {
         // Built like the backdrop button: one tappable surface with a hover
-        // wash, tinted while a mark is actually on the capture. Compact, for
-        // an in-place chip, it drops its own padding and wash.
+        // wash, tinted while a mark is actually on the capture.
         let active = model.showsWatermark
         return HStack(spacing: 6) {
             Image(systemName: "signature")
@@ -2347,11 +2366,11 @@ struct ScreenshotEditorView: View {
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(active ? Color.accentColor : Color.secondary)
         }
-        .padding(.horizontal, compact ? 0 : 7)
+        .padding(.horizontal, 7)
         .frame(height: 24)
         .background(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(!compact && watermarkButtonHovered ? Color.primary.opacity(0.10) : .clear)
+                .fill(watermarkButtonHovered ? Color.primary.opacity(0.10) : .clear)
         )
         .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         .onHover { inside in watermarkButtonHovered = inside }

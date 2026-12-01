@@ -1017,7 +1017,6 @@ enum DefaultsKey {
 
     // Dev-build only: force the "update available" UI for local testing.
     static let simulateUpdate = "simulateUpdate"
-    static let simulateBetaUI = "simulateBetaUI"
 
     /// Features hub availability layer, one key per AppFeature raw value.
     /// Registered true: unavailable features vanish from every surface and
@@ -1029,8 +1028,8 @@ enum DefaultsKey {
 /// has touched yet must read as "on" wherever its code asks, not only in the
 /// Settings toggle, whose on state lived in an `@AppStorage` initial value:
 /// `bool(forKey:)` answers false for a missing key. Without this table a fresh
-/// install silently ran with freeze, window highlight, the number-key tool
-/// shortcuts and sharing off. Upstream registers the same values.
+/// install silently ran with freeze, window highlight and the number-key tool
+/// shortcuts off. Upstream registers the same values.
 enum Defaults {
     static let registeredDefaults: [String: Any] = [
         DefaultsKey.colorPickerBareHex: false,

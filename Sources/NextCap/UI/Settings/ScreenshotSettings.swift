@@ -56,8 +56,8 @@ struct ScreenshotCaptureSettings: View {
         FeatureStrings.screenshot(l10n.language)
     }
 
-    /// The pane's own name, shown as the large heading at the top of the
-    /// detail column — the first section's small header used to double as it.
+    /// The pane's own name, shown as the heading at the top of the detail
+    /// column.
     private var pageTitle: String {
         switch page {
         case .general: strings.settingsGeneralTitle
@@ -67,19 +67,26 @@ struct ScreenshotCaptureSettings: View {
         }
     }
 
+    /// General has no section headings, so the pane itself carries the one-line
+    /// description of what a capture covers; the other panes are
+    /// self-describing.
+    private var pageSubtitle: String? {
+        page == .general ? strings.panelCaption : nil
+    }
+
     var body: some View {
         SettingsPageScroll(resetKey: pageTitle) {
-            VStack(spacing: SettingsStyle.cardSpacing) {
+            VStack(alignment: .leading, spacing: SettingsStyle.sectionSpacing) {
+                SettingsPageTitle(title: pageTitle, subtitle: pageSubtitle)
                 switch page {
                 case .general:
-                    generalCards
-                    behaviorCards
+                    generalSections
                 case .shortcuts:
-                    shortcutsCards
+                    shortcutsCard
                 case .save:
-                    saveCards
+                    saveSections
                 case .editor:
-                    editorCards
+                    editorCard
                 }
             }
             .padding(.horizontal, SettingsStyle.pagePadding)
@@ -93,48 +100,131 @@ struct ScreenshotCaptureSettings: View {
         .background(SettingsStyle.pageFill)
     }
 
-    /// The capture trigger, then auto-scroll with its permission when it
-    /// needs one.
-    private var generalCards: some View {
-        Group {
+    /// Capture behaviour, then delay and pointer, then the loupe's own options
+    /// behind a disclosure — one card per semantic group.
+    private var generalSections: some View {
+        VStack(alignment: .leading, spacing: SettingsStyle.sectionSpacing) {
             SettingsCard {
                 SettingsRow {
-                    VStack(spacing: 8) {
-                        Button {
-                            ScreenCaptureService.shared.capture(initial: .screenshot)
-                        } label: {
-                            Label(strings.captureButton,
-                                  systemImage: ScreenCaptureTool.screenshot.systemImageName)
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.large)
-                        SettingsStyle.caption(strings.panelCaption)
-                    }
-                }
-            }
-            SettingsCard {
-                SettingsRow {
-                    VStack(alignment: .leading, spacing: 3) {
-                        SettingsSwitch(title: strings.scrollingAutoScrollToggle, isOn: $autoScroll)
-                        SettingsStyle.caption(strings.scrollingAutoScrollCaption)
-                    }
+                    SettingsSwitch(title: strings.scrollingAutoScrollToggle,
+                                   caption: strings.scrollingAutoScrollCaption,
+                                   isOn: $autoScroll)
                 }
                 if autoScroll, !permissions.accessibility {
                     SettingsSeparator()
                     SettingsRow { PermissionRow(kind: .accessibility) }
                 }
-            }
-            if !permissions.screenRecording {
-                SettingsCard {
+                SettingsSeparator()
+                SettingsRow {
+                    SettingsSwitch(title: strings.freezeToggle,
+                                   caption: strings.freezeCaption,
+                                   isOn: $freeze)
+                }
+                SettingsSeparator()
+                SettingsRow {
+                    SettingsSwitch(title: strings.hideNextCapWindowsToggle,
+                                   isOn: $hideNextCapWindows)
+                }
+                if !permissions.screenRecording {
+                    SettingsSeparator()
                     SettingsRow { PermissionRow(kind: .screenRecording) }
                 }
+            }
+
+            SettingsCard {
+                SettingsRow {
+                    SettingsControlRow(strings.delayLabel, controlWidth: nil) {
+                        Picker(strings.delayLabel, selection: $delay) {
+                            ForEach(ScreenshotSupport.allowedDelays, id: \.self) { seconds in
+                                if seconds == 0 {
+                                    Text(strings.delayOff).tag(0)
+                                } else {
+                                    Text(String(format: strings.delaySecondsFormat, seconds))
+                                        .tag(seconds)
+                                }
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .settingsSegmentedControl()
+                    }
+                }
+                SettingsSeparator()
+                SettingsRow {
+                    SettingsSwitch(title: strings.pointerToggle, isOn: $includePointer)
+                }
+                SettingsSeparator()
+                SettingsRow {
+                    SettingsSwitch(title: strings.highlightWindowsToggle,
+                                   caption: strings.highlightWindowsCaption,
+                                   isOn: $highlightWindows)
+                }
+            }
+
+            SettingsCard {
+                SettingsRow { moreOptionsDisclosure }
             }
         }
     }
 
+    /// Loupe and preview options, folded behind the single "more options"
+    /// entry so the general pane stays scannable.
+    private var moreOptionsDisclosure: some View {
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: SettingsStyle.rowStackSpacing) {
+                SettingsSwitch(title: strings.loupeStartsOnToggle, isOn: $loupeStartsOn)
+                SettingsSwitch(title: strings.loupeRememberZoomToggle, isOn: $rememberLoupeZoom)
+                if !rememberLoupeZoom {
+                    SettingsControlRow(strings.loupeDefaultZoomLabel) {
+                        Picker(strings.loupeDefaultZoomLabel, selection: $loupeDefaultZoom) {
+                            ForEach(ScreenshotSupport.captureLoupeDefaultZooms,
+                                    id: \.self) { zoom in
+                                Text(zoom.formatted(
+                                    .number.precision(.fractionLength(0...1))) + "×")
+                                    .tag(zoom)
+                            }
+                        }
+                        .labelsHidden()
+                    }
+                }
+                SettingsControlRow(strings.loupeWheelZoomLabel) {
+                    Picker(strings.loupeWheelZoomLabel, selection: $steppedLoupeZoomByDefault) {
+                        Text(strings.loupeZoomFast).tag(false)
+                        Text(strings.loupeZoomStepped).tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .settingsSegmentedControl()
+                }
+                SettingsStyle.caption(strings.loupeZoomOptionCaption)
+                SettingsControlRow(strings.previewPositionLabel) {
+                    Picker(strings.previewPositionLabel, selection: $previewPositionRaw) {
+                        Text(strings.previewPositionAutomatic)
+                            .tag(ScreenshotSupport.QuickPreviewPosition.automatic.rawValue)
+                        Text(strings.previewPositionTopLeft)
+                            .tag(ScreenshotSupport.QuickPreviewPosition.topLeft.rawValue)
+                        Text(strings.previewPositionTopRight)
+                            .tag(ScreenshotSupport.QuickPreviewPosition.topRight.rawValue)
+                        Text(strings.previewPositionBottomLeft)
+                            .tag(ScreenshotSupport.QuickPreviewPosition.bottomLeft.rawValue)
+                        Text(strings.previewPositionBottomRight)
+                            .tag(ScreenshotSupport.QuickPreviewPosition.bottomRight.rawValue)
+                    }
+                    .labelsHidden()
+                }
+                SettingsSwitch(title: strings.previewFocusToggle,
+                               caption: strings.previewFocusCaption,
+                               isOn: $previewTakesFocus)
+            }
+            .padding(.top, SettingsStyle.rowStackSpacing)
+        } label: {
+            Text(FeatureStrings.recorder(l10n.language).moreOptions)
+                .font(.system(size: SettingsStyle.rowTitleFontSize))
+        }
+    }
+
     /// The optional global hotkeys, all in one card.
-    private var shortcutsCards: some View {
+    private var shortcutsCard: some View {
         SettingsCard {
             shortcutGroup(title: strings.fullScreenShortcutTitle,
                           enabled: $fullScreenShortcutEnabled,
@@ -158,7 +248,7 @@ struct ScreenshotCaptureSettings: View {
                                failed: Bool,
                                role: GlobalShortcutRole) -> some View {
         SettingsRow {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: SettingsStyle.rowStackSpacing) {
                 SettingsSwitch(title: title, isOn: enabled)
                     .onChange(of: enabled.wrappedValue) { _, _ in
                         ScreenshotService.shared.syncWithPreferences()
@@ -168,138 +258,92 @@ struct ScreenshotCaptureSettings: View {
                 }
                 if enabled.wrappedValue, failed {
                     Text(l10n.s.shortcutUnavailable)
-                        .font(.caption)
+                        .font(.system(size: SettingsStyle.subtitleFontSize))
                         .foregroundStyle(.orange)
                 }
             }
         }
     }
 
-    /// How a capture behaves: freeze and window hiding; delay, pointer and
-    /// the highlight; then the loupe's own options behind a disclosure.
-    private var behaviorCards: some View {
-        Group {
+    /// Clipboard, then save location and naming, then the remaining output
+    /// options.
+    private var saveSections: some View {
+        VStack(alignment: .leading, spacing: SettingsStyle.sectionSpacing) {
             SettingsCard {
                 SettingsRow {
-                    VStack(alignment: .leading, spacing: 3) {
-                        SettingsSwitch(title: strings.freezeToggle, isOn: $freeze)
-                        SettingsStyle.caption(strings.freezeCaption)
-                    }
+                    SettingsSwitch(title: strings.autoCopyToggle,
+                                   caption: strings.autoCopyCaption,
+                                   isOn: $copyToClipboard)
                 }
                 SettingsSeparator()
                 SettingsRow {
-                    SettingsSwitch(title: strings.hideNextCapWindowsToggle, isOn: $hideNextCapWindows)
+                    SettingsSwitch(title: strings.copyImageOnlyToggle,
+                                   caption: strings.copyImageOnlyCaption,
+                                   isOn: $copyImageOnly)
                 }
             }
-            SettingsCard {
-                SettingsRow {
-                    Picker(strings.delayLabel, selection: $delay) {
-                        ForEach(ScreenshotSupport.allowedDelays, id: \.self) { seconds in
-                            if seconds == 0 {
-                                Text(strings.delayOff).tag(0)
-                            } else {
-                                Text(String(format: strings.delaySecondsFormat, seconds))
-                                    .tag(seconds)
-                            }
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                }
-                SettingsSeparator()
-                SettingsRow {
-                    SettingsSwitch(title: strings.pointerToggle, isOn: $includePointer)
-                }
-                SettingsSeparator()
-                SettingsRow {
-                    VStack(alignment: .leading, spacing: 3) {
-                        SettingsSwitch(title: strings.highlightWindowsToggle, isOn: $highlightWindows)
-                        SettingsStyle.caption(strings.highlightWindowsCaption)
-                    }
-                }
-            }
-            SettingsCard {
-                SettingsRow {
-                    DisclosureGroup {
-                        VStack(alignment: .leading, spacing: 10) {
-                            SettingsSwitch(title: strings.loupeStartsOnToggle, isOn: $loupeStartsOn)
-                            SettingsSwitch(title: strings.loupeRememberZoomToggle, isOn: $rememberLoupeZoom)
-                            if !rememberLoupeZoom {
-                                Picker(strings.loupeDefaultZoomLabel,
-                                       selection: $loupeDefaultZoom) {
-                                    ForEach(ScreenshotSupport.captureLoupeDefaultZooms,
-                                            id: \.self) { zoom in
-                                        Text(zoom.formatted(
-                                            .number.precision(.fractionLength(0...1))) + "×")
-                                            .tag(zoom)
-                                    }
-                                }
-                            }
-                            Picker(strings.loupeWheelZoomLabel,
-                                   selection: $steppedLoupeZoomByDefault) {
-                                Text(strings.loupeZoomFast).tag(false)
-                                Text(strings.loupeZoomStepped).tag(true)
-                            }
-                            .pickerStyle(.segmented)
-                            SettingsStyle.caption(strings.loupeZoomOptionCaption)
-                            previewPositionRow
-                            previewFocusRow
-                        }
-                        .padding(.top, 8)
-                    } label: {
-                        Text(FeatureStrings.recorder(l10n.language).moreOptions)
-                    }
-                }
-            }
-        }
-    }
 
-    /// Auto-copy, shelf, save location and file naming.
-    private var saveCards: some View {
-        Group {
             SettingsCard {
                 SettingsRow {
-                    VStack(alignment: .leading, spacing: 3) {
-                        SettingsSwitch(title: strings.autoCopyToggle, isOn: $copyToClipboard)
-                        SettingsStyle.caption(strings.autoCopyCaption)
+                    SettingsControlRow(strings.folderLabel,
+                                       controlWidth: SettingsStyle.wideControlColumnWidth) {
+                        folderControls
                     }
                 }
                 SettingsSeparator()
                 SettingsRow {
-                    VStack(alignment: .leading, spacing: 3) {
-                        SettingsSwitch(title: strings.copyImageOnlyToggle, isOn: $copyImageOnly)
-                        SettingsStyle.caption(strings.copyImageOnlyCaption)
+                    VStack(alignment: .leading, spacing: SettingsStyle.rowStackSpacing) {
+                        SettingsControlRow(
+                            strings.subfolderLabel,
+                            controlWidth: SettingsStyle.wideControlColumnWidth) {
+                            subfolderControls
+                        }
+                        SettingsStyle.caption(strings.subfolderCaption)
+                    }
+                }
+                SettingsSeparator()
+                SettingsRow {
+                    VStack(alignment: .leading, spacing: SettingsStyle.rowStackSpacing) {
+                        SettingsControlRow(
+                            strings.fileNamePatternLabel,
+                            controlWidth: SettingsStyle.wideControlColumnWidth) {
+                            fileNameControls
+                        }
+                        SettingsStyle.caption(strings.fileNamePatternCaption)
+                    }
+                }
+                if ScreenshotSupport.fileNamePatternUsesNumber(fileNamePattern) {
+                    SettingsSeparator()
+                    SettingsRow {
+                        SettingsControlRow(
+                            strings.fileNumberStartLabel,
+                            subtitle: String(format: strings.fileNumberNextFormat, nextNumber),
+                            controlWidth: SettingsStyle.wideControlColumnWidth) {
+                            numberControls
+                        }
                     }
                 }
             }
+
             SettingsCard {
                 SettingsRow {
-                    VStack(alignment: .leading, spacing: 3) {
-                        SettingsSwitch(title: strings.addToShelfToggle, isOn: addToShelfBinding)
-                            .disabled(!shelfIsOn)
-                        SettingsStyle.caption(strings.addToShelfCaption)
-                    }
+                    SettingsSwitch(title: strings.addToShelfToggle,
+                                   caption: strings.addToShelfCaption,
+                                   isOn: addToShelfBinding)
+                        .disabled(!shelfIsOn)
                 }
-            }
-            SettingsCard {
-                SettingsRow { folderRow }
                 SettingsSeparator()
-                SettingsRow { subfolderRow }
-                SettingsSeparator()
-                SettingsRow { fileNameRow }
-            }
-            SettingsCard {
                 SettingsRow {
-                    VStack(alignment: .leading, spacing: 3) {
-                        SettingsSwitch(title: strings.downscaleToggle, isOn: $downscale)
-                        SettingsStyle.caption(strings.downscaleCaption)
-                    }
+                    SettingsSwitch(title: strings.downscaleToggle,
+                                   caption: strings.downscaleCaption,
+                                   isOn: $downscale)
                 }
             }
         }
     }
 
     /// Editor tool ordering and per-tool shortcut keys.
-    private var editorCards: some View {
+    private var editorCard: some View {
         SettingsCard {
             SettingsRow {
                 ScreenshotToolOrderControls(orderRaw: $toolOrderRaw,
@@ -324,34 +368,8 @@ struct ScreenshotCaptureSettings: View {
         }
     }
 
-    private var previewFocusRow: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            SettingsSwitch(title: strings.previewFocusToggle, isOn: $previewTakesFocus)
-            Text(strings.previewFocusCaption)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private var previewPositionRow: some View {
-        Picker(strings.previewPositionLabel, selection: $previewPositionRaw) {
-            Text(strings.previewPositionAutomatic)
-                .tag(ScreenshotSupport.QuickPreviewPosition.automatic.rawValue)
-            Text(strings.previewPositionTopLeft)
-                .tag(ScreenshotSupport.QuickPreviewPosition.topLeft.rawValue)
-            Text(strings.previewPositionTopRight)
-                .tag(ScreenshotSupport.QuickPreviewPosition.topRight.rawValue)
-            Text(strings.previewPositionBottomLeft)
-                .tag(ScreenshotSupport.QuickPreviewPosition.bottomLeft.rawValue)
-            Text(strings.previewPositionBottomRight)
-                .tag(ScreenshotSupport.QuickPreviewPosition.bottomRight.rawValue)
-        }
-    }
-
-    private var folderRow: some View {
-        HStack {
-            Text(strings.folderLabel)
-            Spacer()
+    private var folderControls: some View {
+        HStack(spacing: SettingsStyle.rowStackSpacing) {
             Text(currentFolderName)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -372,69 +390,45 @@ struct ScreenshotCaptureSettings: View {
         }
     }
 
-    private var subfolderRow: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(strings.subfolderLabel)
-                    .lineLimit(1)
-                Spacer(minLength: 12)
-                if !saveSubfolder.isEmpty {
-                    Text(ScreenshotSupport.expandSaveSubfolder(saveSubfolder, date: Date()))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-                TextField("", text: $saveSubfolder)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 150)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            Text(strings.subfolderCaption)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private var fileNameRow: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(strings.fileNamePatternLabel)
-                    .lineLimit(1)
-                Spacer(minLength: 12)
-                Text(fileNamePreview)
+    private var subfolderControls: some View {
+        HStack(spacing: SettingsStyle.rowStackSpacing) {
+            if !saveSubfolder.isEmpty {
+                Text(ScreenshotSupport.expandSaveSubfolder(saveSubfolder, date: Date()))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                TextField("", text: $fileNamePattern)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 150)
             }
-            .fixedSize(horizontal: false, vertical: true)
-            Text(strings.fileNamePatternCaption)
-                .font(.caption)
+            TextField("", text: $saveSubfolder)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: SettingsStyle.textFieldWidth)
+        }
+    }
+
+    private var fileNameControls: some View {
+        HStack(spacing: SettingsStyle.rowStackSpacing) {
+            Text(fileNamePreview)
                 .foregroundStyle(.secondary)
-            if ScreenshotSupport.fileNamePatternUsesNumber(fileNamePattern) {
-                HStack {
-                    Text(strings.fileNumberStartLabel)
-                        .lineLimit(1)
-                    TextField("", value: $numberStart, formatter: Self.numberFieldFormatter)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 70)
-                    Stepper("", value: $numberStart, in: 0...999_999)
-                        .labelsHidden()
-                    Button(strings.fileNumberResetButton) {
-                        nextNumber = numberStart
-                    }
-                    Spacer()
-                    Text(String(format: strings.fileNumberNextFormat, nextNumber))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .onChange(of: numberStart) { _, newValue in
-                    nextNumber = newValue
-                }
+                .lineLimit(1)
+                .truncationMode(.middle)
+            TextField("", text: $fileNamePattern)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: SettingsStyle.textFieldWidth)
+        }
+    }
+
+    private var numberControls: some View {
+        HStack(spacing: SettingsStyle.rowStackSpacing) {
+            TextField("", value: $numberStart, formatter: Self.numberFieldFormatter)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: SettingsStyle.numberFieldWidth)
+            Stepper("", value: $numberStart, in: 0...999_999)
+                .labelsHidden()
+            Button(strings.fileNumberResetButton) {
+                nextNumber = numberStart
             }
+        }
+        .onChange(of: numberStart) { _, newValue in
+            nextNumber = newValue
         }
     }
 
@@ -479,5 +473,3 @@ struct ScreenshotCaptureSettings: View {
         }
     }
 }
-
-

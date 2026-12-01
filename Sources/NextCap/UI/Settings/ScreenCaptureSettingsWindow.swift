@@ -5,6 +5,7 @@
 // appears twice (the old capture tabs repeated the shortcut rows and the
 // save options on both).
 
+import AppKit
 import SwiftUI
 
 /// The settings window's categories.
@@ -26,11 +27,10 @@ struct ScreenCaptureSettingsWindow: View {
 
     var body: some View {
         NavigationSplitView {
-            // The List is here for the sidebar chrome only — the material that
-            // runs under the window title bar and the split-view integration.
-            // It carries no selection binding and the rows carry no tags, so
-            // the list style never paints its own selection on top of the
-            // row's own painted one.
+            // The List is here for the sidebar chrome only — the split-view
+            // integration and its row layout. It carries no selection binding
+            // and the rows carry no tags, so the list style never paints its
+            // own selection on top of the row's own painted one.
             List {
                 SettingsSidebarRow(title: strings.settingsGeneralTitle, icon: "gearshape",
                                    color: Color(red: 0.58, green: 0.58, blue: 0.60),
@@ -46,7 +46,16 @@ struct ScreenCaptureSettingsWindow: View {
                                    tab: .editor, selection: $tab)
             }
             .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(200)
+            .scrollContentBackground(.hidden)
+            // The system's own sidebar material, so both appearances match the
+            // Mac's Settings instead of a painted gray. The window is opaque,
+            // so the material blends with the window background; the content
+            // pane stays the standard page fill.
+            .background(SidebarMaterial())
+            .navigationSplitViewColumnWidth(
+                min: SettingsStyle.sidebarWidth,
+                ideal: SettingsStyle.sidebarWidth,
+                max: SettingsStyle.sidebarWidth + SettingsStyle.sidebarSelectionInset)
         } detail: {
             Group {
                 switch tab {
@@ -58,7 +67,7 @@ struct ScreenCaptureSettingsWindow: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .frame(minWidth: 680, maxWidth: 680, minHeight: 560, maxHeight: 560)
+        .frame(minWidth: 720, maxWidth: 720, minHeight: 560, maxHeight: 560)
     }
 
     private var strings: ScreenshotFeatureStrings {
@@ -66,78 +75,95 @@ struct ScreenCaptureSettingsWindow: View {
     }
 
     /// Sidebar row in the System Settings style: an 18-pt colored tile with a
-    /// white glyph, an 8-pt gap, 13-pt text, and an explicit 28-pt row so the
-    /// sidebar is as tight as the Mac's own Settings.
+    /// white glyph and 13-pt text, in a 30-pt row. Selection is the system's
+    /// accent-filled block with white text; hover stays a quiet primary tint so
+    /// it never competes with the selection.
     ///
-    /// The row paints its own selection — a solid accent rounded rect, like
-    /// the Mac's own Settings — instead of tagging into a List: the sidebar
-    /// list style draws its own selection layers whose geometry shifts with
-    /// window state (measured: translucent accent when active, a wider dimmed
-    /// band when not), which stacked a second, longer blue under the painted
-    /// one. A plain Button keeps the tap target and accessibility traits.
+    /// The row paints its own selection instead of tagging into a List: the
+    /// sidebar list style draws its own selection layers whose geometry shifts
+    /// with window state (measured: translucent accent when active, a wider
+    /// dimmed band when not), which stacked a second, longer blue under the
+    /// painted one. A plain Button keeps the tap target and accessibility
+    /// traits.
     private struct SettingsSidebarRow: View {
         let title: String
         let icon: String
         let color: Color
         let tab: ScreenCaptureSettingsTab
         @Binding var selection: ScreenCaptureSettingsTab
-        @State private var windowActive = true
+        @State private var isHovering = false
 
         private var isSelected: Bool { tab == selection }
-        /// 窗口未激活时原生侧栏的选中会整体变暗，实心层跟着降一档。
-        /// （controlActiveState 在 accessory 应用里恒报 inactive，实测不可用，
-        /// 所以直接跟 NSApplication 的激活通知。）
-        private var selectionFill: Color {
-            Color(nsColor: .controlAccentColor)
-                .opacity(windowActive ? 1 : 0.7)
-        }
 
         var body: some View {
             Button {
                 selection = tab
             } label: {
-                HStack(spacing: 10) {
+                HStack(spacing: SettingsStyle.sidebarRowSpacing) {
                     Image(systemName: icon)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.system(size: SettingsStyle.sidebarGlyphSize, weight: .medium))
                         .foregroundStyle(.white)
-                        .frame(width: 20, height: 20)
+                        .frame(width: SettingsStyle.sidebarIconSize,
+                               height: SettingsStyle.sidebarIconSize)
                         .background(tileBackground)
                     Text(title)
-                        .font(.system(size: 13))
+                        .font(.system(size: SettingsStyle.sidebarTitleFontSize,
+                                      weight: isSelected ? .medium : .regular))
                         .foregroundStyle(isSelected ? Color.white : Color.primary)
                         .lineLimit(1)
                 }
-                .padding(.leading, 12)
-                .padding(.trailing, 12)
-                .frame(height: 28)
+                .padding(.horizontal, SettingsStyle.sidebarRowInset)
+                .frame(height: SettingsStyle.sidebarRowHeight)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background {
                     if isSelected {
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(selectionFill)
-                            .padding(.horizontal, -6)
+                        RoundedRectangle(cornerRadius: SettingsStyle.sidebarSelectionRadius,
+                                         style: .continuous)
+                            .fill(Color.accentColor)
+                            .padding(.horizontal, -SettingsStyle.sidebarSelectionInset)
+                    } else if isHovering {
+                        RoundedRectangle(cornerRadius: SettingsStyle.sidebarSelectionRadius,
+                                         style: .continuous)
+                            .fill(.quaternary)
+                            .padding(.horizontal, -SettingsStyle.sidebarSelectionInset)
                     }
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .listRowInsets(EdgeInsets())
-            .onReceive(NotificationCenter.default.publisher(
-                for: NSApplication.didBecomeActiveNotification)) { _ in windowActive = true }
-            .onReceive(NotificationCenter.default.publisher(
-                for: NSApplication.didResignActiveNotification)) { _ in windowActive = false }
+            .onHover { isHovering = $0 }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(isSelected ? [.isSelected] : [])
         }
 
         private var tileBackground: some View {
             ZStack {
-                RoundedRectangle(cornerRadius: 5.5, style: .continuous).fill(color)
+                RoundedRectangle(cornerRadius: SettingsStyle.sidebarIconCornerRadius,
+                                 style: .continuous)
+                    .fill(color)
                 LinearGradient(colors: [.white.opacity(0.16), .black.opacity(0.12)],
                                startPoint: .top, endPoint: .bottom)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 5.5, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: SettingsStyle.sidebarIconCornerRadius,
+                                        style: .continuous))
         }
+    }
+
+    /// The sidebar's system material. The settings window is opaque, so the
+    /// material blends with the window background instead of the desktop; that
+    /// keeps the content pane on its normal page fill. It follows the window's
+    /// active state so the sidebar dims with the rest of the chrome.
+    private struct SidebarMaterial: NSViewRepresentable {
+        func makeNSView(context: Context) -> NSVisualEffectView {
+            let view = NSVisualEffectView()
+            view.material = .sidebar
+            view.blendingMode = .withinWindow
+            view.state = .followsWindowActiveState
+            return view
+        }
+
+        func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
     }
 
     /// Hosts the same root view in a plain window for headless inspection.

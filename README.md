@@ -132,7 +132,7 @@ Window / settings:
 | `NEXTCAP_SNAPSHOT=/path/x.png` | Render a window offscreen to PNG and exit — works with the display asleep or locked |
 | `NEXTCAP_OPEN_SETTINGS=1` | Open the settings window |
 | `NEXTCAP_OPEN_SETTINGS_TAB=shortcuts\|save\|editor` | Open one category only |
-| `NEXTCAP_SNAPSHOT_SETTINGS=/path/x.png` | Render the settings window offscreen (`_TAB` picks a page, `_DARK=1` forces dark) |
+| `NEXTCAP_SNAPSHOT_SETTINGS=/path/x.png` | Show the settings window, wait for its first draw, then render it to a file and exit — needs an awake display (`_TAB` picks a page; light by default, `_DARK=1` renders dark) |
 | `NEXTCAP_OPEN_RECENT=1` | Open the recent-capture window |
 
 Recording probes:
