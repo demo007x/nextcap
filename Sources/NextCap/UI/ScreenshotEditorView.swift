@@ -41,7 +41,6 @@ struct ScreenshotEditorView: View {
     @State private var railColumnHeight = CGFloat.infinity
     @State private var footerHeight = ScreenshotSupport.editorWrappedFooterHeight
     @State private var toolOptionsShown = false
-    @State private var zoomPopoverShown = false
     @State private var colorCopyFlash = false
     @State private var shareAnchor = ShelfSharePickerAnchor.Anchor()
     @AppStorage(DefaultsKey.screenshotToolOrder) private var toolOrderRaw =
@@ -163,43 +162,32 @@ struct ScreenshotEditorView: View {
                             radius: ScreenshotSupport.CaptureRegionChrome.glowRadius)
                     .allowsHitTesting(false)
             )
-            // Zoom lives in the select tool's second level, outside the
-            // capture: a chip pinned to the corner covered the pixels the
-            // user was inspecting, which a long card shows plenty of.
+            // Zoom rides flat in the second-level row, outside the capture:
+            // a chip pinned to the corner covered the pixels being inspected.
             .inlineProbe { controller.inlineLayoutProbe.canvas = $0 }
     }
 
-    /// The long card's zoom, opened from the percentage in the select tool's
-    /// row so nothing floats over the capture. Steps, slider and fit share
-    /// the geometry the floating chip used.
-    private var zoomPopoverContent: some View {
-        VStack(alignment: .leading, spacing: 10) {
+    /// Zoom laid flat in the tool's second level: steps, slider, readout and
+    /// actual size share the row with the tool's own chips. A popover read as
+    /// a sheet rising off the toolbar, and the capture has no corner to spare.
+    private var inlineZoomGroup: some View {
+        HStack(spacing: 3) {
+            canvasZoomStep("minus", points: -5)
+            Slider(value: zoomSliderBinding, in: zoomSliderPercentRange)
+                .controlSize(.mini)
+                .frame(width: 78)
+            canvasZoomStep("plus", points: 5)
             Text(zoomPercentLabel)
-                .font(.system(size: 15, weight: .semibold).monospacedDigit())
-            HStack(spacing: 6) {
-                canvasZoomStep("minus", points: -5)
-                Slider(value: zoomSliderBinding, in: zoomSliderPercentRange)
-                    .controlSize(.small)
-                    .frame(width: 168)
-                canvasZoomStep("plus", points: 5)
-            }
-            HStack(spacing: 8) {
-                zoomButton(active: model.zoomOverride == nil, help: "⌘0") {
-                    Image(systemName: "arrow.up.left.and.arrow.down.right")
-                        .font(.system(size: 10, weight: .semibold))
-                } action: {
-                    model.zoomOverride = nil
-                }
-                zoomButton(active: isActualZoom, help: "⌘1") {
-                    Text("1:1")
-                        .font(.system(size: 10.5, weight: .medium))
-                } action: {
-                    model.zoomOverride = 1 / model.scale
-                }
-            }
+                .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(minWidth: 34, alignment: .trailing)
+                .lineLimit(1)
+                .fixedSize()
+            Rectangle()
+                .fill(InlineToolbarStyle.hairline)
+                .frame(width: 1, height: 14)
+            inlineZoomResetButton
         }
-        .padding(12)
-        .frame(width: 248, alignment: .leading)
     }
 
     /// The card's zoom slider reads and writes the same percentage as the
@@ -609,7 +597,7 @@ struct ScreenshotEditorView: View {
 
     /// What the second level holds, in order.
     private enum InlineChipKind {
-        case history, zoomReset, arrowStyle, sticker, blurStyle, blurTextOnly, blurLevel,
+        case history, zoom, arrowStyle, sticker, blurStyle, blurTextOnly, blurLevel,
              spotlightDim, colors, strokes, textSize, layers, shadow, crop, canvasFill, actions
     }
 
@@ -618,9 +606,6 @@ struct ScreenshotEditorView: View {
     /// canvas and in the export alike, so there would be nothing to set.
     private var inlineChipKinds: [InlineChipKind] {
         var kinds: [InlineChipKind] = [.history]
-        // The select tool's second level is the viewport's: zooming (⌃ scroll)
-        // needs a visible way back to actual size.
-        if model.tool == .select { kinds.append(.zoomReset) }
         if model.tool == .crop, model.cropDraft != nil {
             kinds.append(.crop)
         } else if model.tool == .expandCanvas {
@@ -641,6 +626,10 @@ struct ScreenshotEditorView: View {
             if showsLayerControls { kinds.append(.layers) }
             if inlineShowsShadow { kinds.append(.shadow) }
         }
+        // Zoom is a viewport action, not a property of the active tool: it
+        // rides the select tool's otherwise sparse row instead of crowding
+        // every drawing tool's options.
+        if model.tool == .select { kinds.append(.zoom) }
         kinds.append(.actions)
         return kinds
     }
@@ -694,11 +683,8 @@ struct ScreenshotEditorView: View {
                 inlineHistoryButton(backward: true)
                 inlineHistoryButton(backward: false)
             }
-        case .zoomReset:
-            HStack(spacing: 2) {
-                inlineZoomResetButton
-                inlineZoomMenuButton
-            }
+        case .zoom:
+            inlineZoomGroup
         case .arrowStyle:
             arrowStyleMenu(horizontalPadding: 0)
         case .sticker:
@@ -765,9 +751,8 @@ struct ScreenshotEditorView: View {
         .accessibilityLabel(backward ? "⌘Z" : "⇧⌘Z")
     }
 
-    /// Actual size (one image pixel per point), matching ⌘1, and the live
-    /// percentage that opens the zoom panel. Both sit in the select tool's
-    /// second level, off the capture, where nothing can cover the pixels.
+    /// Actual size (one image pixel per point), matching ⌘1, beside the zoom
+    /// group so the row's right edge offers both endpoints.
     private var inlineZoomResetButton: some View {
         Button {
             model.zoomOverride = 1 / model.scale
@@ -780,24 +765,6 @@ struct ScreenshotEditorView: View {
         .buttonStyle(InlineIconButtonStyle())
         .screenshotSafeHelp("100% · ⌘1")
         .accessibilityLabel("100%")
-    }
-
-    private var inlineZoomMenuButton: some View {
-        Button {
-            zoomPopoverShown.toggle()
-        } label: {
-            Text(zoomPercentLabel)
-                .font(.system(size: 11, weight: .medium).monospacedDigit())
-                .foregroundStyle(Color.primary.opacity(0.85))
-                .frame(width: 40, height: InlineToolbarStyle.chipHeight)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(InlineIconButtonStyle())
-        .popover(isPresented: $zoomPopoverShown) {
-            zoomPopoverContent
-        }
-        .screenshotSafeHelp("⌃ scroll · ⌘+ ⌘− · ⌘0")
-        .accessibilityLabel(zoomPercentLabel)
     }
 
     /// Save, pin and share: the actions that need no room on the first pill.
