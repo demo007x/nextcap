@@ -24,6 +24,18 @@ enum ScreenshotRenderer {
         return NSColor(srgbRed: c.red, green: c.green, blue: c.blue, alpha: 1)
     }
 
+    /// A mark's own color: the picked pixel when it has one, else its preset.
+    static func color(for annotation: ScreenshotSupport.Annotation,
+                      alpha: CGFloat = 1) -> CGColor {
+        let c = annotation.effectiveColor
+        return CGColor(srgbRed: c.red, green: c.green, blue: c.blue, alpha: alpha)
+    }
+
+    static func nsColor(for annotation: ScreenshotSupport.Annotation) -> NSColor {
+        let c = annotation.effectiveColor
+        return NSColor(srgbRed: c.red, green: c.green, blue: c.blue, alpha: 1)
+    }
+
     static func fontSize(for textSize: Int, scale: CGFloat) -> CGFloat {
         CGFloat(textSize) * scale
     }
@@ -107,12 +119,12 @@ enum ScreenshotRenderer {
                     context.restoreGState()
                 }
             case .redact:
-                context.setFillColor(color(annotation.color))
+                context.setFillColor(color(for: annotation))
                 context.fill(annotation.rect)
             case .highlight:
                 context.saveGState()
                 context.setBlendMode(.multiply)
-                context.setFillColor(color(annotation.color, alpha: 0.42))
+                context.setFillColor(color(for: annotation, alpha: 0.42))
                 context.fill(annotation.rect)
                 context.restoreGState()
             case .rect:
@@ -203,7 +215,7 @@ enum ScreenshotRenderer {
                                     stroke: () -> Void) {
         context.saveGState()
         applyShadow(context, scale: scale, enabled: shadowsEnabled)
-        context.setStrokeColor(color(annotation.color))
+        context.setStrokeColor(color(for: annotation))
         context.setLineWidth(annotation.stroke.width * scale)
         context.setLineJoin(.round)
         context.setLineCap(.round)
@@ -221,7 +233,7 @@ enum ScreenshotRenderer {
         let width = annotation.stroke.width * scale
         context.saveGState()
         applyShadow(context, scale: scale, enabled: shadowsEnabled)
-        context.setStrokeColor(color(annotation.color))
+        context.setStrokeColor(color(for: annotation))
         context.setLineWidth(width)
         context.setLineCap(.round)
         context.beginPath()
@@ -242,8 +254,8 @@ enum ScreenshotRenderer {
 
         context.saveGState()
         applyShadow(context, scale: scale, enabled: shadowsEnabled)
-        context.setStrokeColor(color(annotation.color))
-        context.setFillColor(color(annotation.color))
+        context.setStrokeColor(color(for: annotation))
+        context.setFillColor(color(for: annotation))
         context.setLineWidth(width)
         context.setLineJoin(.round)
         context.setLineCap(.round)
@@ -273,7 +285,7 @@ enum ScreenshotRenderer {
         guard annotation.points.count > 1 else { return }
         context.saveGState()
         applyShadow(context, scale: scale, enabled: shadowsEnabled)
-        context.setStrokeColor(color(annotation.color))
+        context.setStrokeColor(color(for: annotation))
         context.setLineWidth(annotation.stroke.width * scale)
         context.setLineJoin(.round)
         context.setLineCap(.round)
@@ -302,7 +314,7 @@ enum ScreenshotRenderer {
         let font = textFont(for: annotation.textSize, scale: scale)
         var attributes: [NSAttributedString.Key: Any] = [
             .font: font,
-            .foregroundColor: nsColor(annotation.color),
+            .foregroundColor: nsColor(for: annotation),
             .paragraphStyle: textParagraphStyle(),
         ]
         if shadowsEnabled {
@@ -343,7 +355,7 @@ enum ScreenshotRenderer {
                           height: diameter)
         context.saveGState()
         applyShadow(context, scale: scale, enabled: shadowsEnabled)
-        context.setFillColor(color(annotation.color))
+        context.setFillColor(color(for: annotation))
         context.fillEllipse(in: rect)
         context.setStrokeColor(CGColor(gray: 1, alpha: 0.9))
         context.setLineWidth(max(1.5, diameter * 0.05))
@@ -352,7 +364,7 @@ enum ScreenshotRenderer {
 
         let label = "\(annotation.number)"
         let font = NSFont.systemFont(ofSize: diameter * 0.52, weight: .bold)
-        let textColor: NSColor = annotation.color == .white
+        let textColor: NSColor = annotation.effectiveColor.isVeryLight
             ? NSColor(srgbRed: 0.09, green: 0.09, blue: 0.11, alpha: 1) : .white
         let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: textColor]
         let size = label.size(withAttributes: attributes)

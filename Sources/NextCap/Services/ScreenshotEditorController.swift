@@ -45,6 +45,10 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         didSet {
             UserDefaults.standard.set(tool.rawValue, forKey: DefaultsKey.screenshotLastTool)
             if oldValue == .expandCanvas, tool != .expandCanvas { cancelCanvasExpansion() }
+            if tool != oldValue {
+                isPickingColor = false
+                colorHoverPoint = nil
+            }
             if tool != .select { clearTextSelection() }
             if tool != oldValue, tool != .select {
                 selectedID = nil
@@ -78,6 +82,23 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
             applyStyleToSelection()
         }
     }
+    /// The picked color in use; nil means the preset in `color` draws.
+    @Published var customColor: ScreenshotSupport.RGB? {
+        didSet { applyStyleToSelection() }
+    }
+    /// The last color the eyedropper took, kept so the color row's custom
+    /// dot survives a switch back to a preset.
+    @Published private(set) var lastCustomColor: ScreenshotSupport.RGB? {
+        didSet {
+            UserDefaults.standard.set(lastCustomColor?.hexString ?? "",
+                                      forKey: DefaultsKey.screenshotLastCustomColor)
+        }
+    }
+    @Published var isPickingColor = false
+    /// Image pixel under the eyedropper; nil while the pointer is off canvas.
+    @Published var colorHoverPoint: CGPoint?
+    @Published private(set) var colorCopiedAt: Date?
+    private var isSyncingControls = false
     @Published var stroke: ScreenshotSupport.StrokeID {
         didSet {
             UserDefaults.standard.set(stroke.rawValue, forKey: DefaultsKey.screenshotLastStroke)
@@ -264,6 +285,9 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
             remembered: defaults.string(forKey: DefaultsKey.screenshotLastTool))
         color = ScreenshotSupport.ColorID.sanitized(
             defaults.string(forKey: DefaultsKey.screenshotLastColor))
+        customColor = nil
+        lastCustomColor = ScreenshotSupport.RGB(
+            hex: defaults.string(forKey: DefaultsKey.screenshotLastCustomColor))
         stroke = ScreenshotSupport.StrokeID.sanitized(
             defaults.string(forKey: DefaultsKey.screenshotLastStroke))
         textSize = ScreenshotSupport.sanitizedTextSize(
@@ -749,6 +773,7 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
     /// Applies color, thickness, text size, or arrow style changes to the
     /// selected annotation.
     private func applyStyleToSelection() {
+        guard !isSyncingControls else { return }
         guard let selectedID,
               let index = annotations.firstIndex(where: { $0.id == selectedID })
         else { return }
@@ -762,12 +787,14 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         let usesStroke = ScreenshotSupport.selectionStyle(for: annotations[index]).stroke != nil
         let strokeChanged = usesStroke && annotations[index].stroke != stroke
         guard annotations[index].color != color
+                || annotations[index].customColor != customColor
                 || strokeChanged
                 || arrowStyleChanged
                 || textSizeChanged
         else { return }
         if selectedID != newTextID { registerUndo() }
         annotations[index].color = color
+        annotations[index].customColor = customColor
         if usesStroke { annotations[index].stroke = stroke }
         if annotations[index].tool == .arrow {
             if arrowStyleChanged, arrowStyle == .scribbly {
@@ -825,7 +852,14 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
     /// Unused values remain available as defaults for the next new mark.
     private func syncControls(to annotation: ScreenshotSupport.Annotation) {
         let style = ScreenshotSupport.selectionStyle(for: annotation)
-        if let color = style.color { self.color = color }
+        // These assignments drive their own didSets; suppressing them keeps
+        // the picked mark's style from being written back as an edit.
+        isSyncingControls = true
+        defer { isSyncingControls = false }
+        if let color = style.color {
+            self.color = color
+            self.customColor = style.customColor
+        }
         if let stroke = style.stroke { self.stroke = stroke }
         if let textSize = style.textSize { self.textSize = textSize }
         if let blurLevel = style.blurLevel { self.blurLevel = blurLevel }
@@ -835,6 +869,55 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         if annotation.tool == .sticker {
             sticker = ScreenshotSupport.StickerID.sanitized(annotation.text)
         }
+    }
+
+    // MARK: - Eyedropper
+
+    func beginColorPicking() {
+        isPickingColor = true
+        colorHoverPoint = nil
+        colorCopiedAt = nil
+        NSCursor.crosshair.set()
+    }
+
+    func cancelColorPicking() {
+        isPickingColor = false
+        colorHoverPoint = nil
+        NSCursor.arrow.set()
+    }
+
+    /// The capture's color at an image pixel, converted to sRGB; nil off the
+    /// image or when the pixel cannot be read.
+    func sampledColor(at point: CGPoint) -> ScreenshotSupport.RGB? {
+        let x = Int(point.x)
+        let y = Int(point.y)
+        guard x >= 0, y >= 0, x < baseImage.width, y < baseImage.height,
+              let sampled = QuickToolsSupport.sampledColor(in: baseImage, x: x, y: y),
+              let srgb = sampled.usingColorSpace(.sRGB)
+        else { return nil }
+        return ScreenshotSupport.RGB(red: Double(srgb.redComponent),
+                                     green: Double(srgb.greenComponent),
+                                     blue: Double(srgb.blueComponent))
+    }
+
+    /// Commits the pixel under the pointer. The mode stays on so the next
+    /// press can try another pixel without reaching for the button again.
+    func applyPickedColor(at point: CGPoint) {
+        guard let picked = sampledColor(at: point) else { return }
+        lastCustomColor = picked
+        customColor = picked
+    }
+
+    func copyHoveredColor(asRGB: Bool = false) -> Bool {
+        guard isPickingColor,
+              let point = colorHoverPoint,
+              let picked = sampledColor(at: point)
+        else { return false }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(asRGB ? picked.cssText : picked.hexString, forType: .string)
+        colorCopiedAt = Date()
+        return true
     }
 
     // MARK: - Gestures (image-pixel coordinates)
@@ -874,20 +957,22 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
             }
         case .arrow, .line:
             let annotation = ScreenshotSupport.Annotation(
-                tool: tool, points: [point, point], color: color, stroke: stroke,
+                tool: tool, points: [point, point], color: color, customColor: customColor,
+                stroke: stroke,
                 arrowStyle: arrowStyle)
             annotations.append(annotation)
             draftID = annotation.id
         case .freehand:
             let annotation = ScreenshotSupport.Annotation(
-                tool: tool, points: [point], color: color, stroke: stroke)
+                tool: tool, points: [point], color: color, customColor: customColor,
+                stroke: stroke)
             annotations.append(annotation)
             draftID = annotation.id
         case .rect, .ellipse, .highlight, .pixelate, .redact, .spotlight:
             if tool == .pixelate { ensureBlurSample(blurStyle, level: blurLevel) }
             let annotation = ScreenshotSupport.Annotation(
                 tool: tool, rect: CGRect(origin: point, size: .zero),
-                color: color, stroke: stroke, blurLevel: blurLevel,
+                color: color, customColor: customColor, stroke: stroke, blurLevel: blurLevel,
                 blurStyle: blurStyle, blurTextOnly: blurTextOnly)
             annotations.append(annotation)
             draftID = annotation.id
@@ -1058,7 +1143,8 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
             }
             let wrap = imageSize.width - origin.x - 6 * scale
             var annotation = ScreenshotSupport.Annotation(
-                tool: .text, color: color, stroke: stroke, textSize: textSize,
+                tool: .text, color: color, customColor: customColor, stroke: stroke,
+                textSize: textSize,
                 textWrapWidth: wrap)
             annotation.rect = ScreenshotRenderer.textBounds("", at: origin, textSize: textSize,
                                                             scale: scale, wrapWidth: wrap)
@@ -1079,6 +1165,7 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
                                                      within: bounds),
                 text: sticker.rawValue,
                 color: color,
+                customColor: customColor,
                 stroke: stroke)
             annotations.append(annotation)
             selectedID = annotation.id
@@ -1089,7 +1176,7 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
             let annotation = ScreenshotSupport.Annotation(
                 tool: .counter,
                 rect: CGRect(x: point.x, y: point.y, width: 0, height: 0),
-                color: color, stroke: stroke, number: 1)
+                color: color, customColor: customColor, stroke: stroke, number: 1)
             annotations.append(annotation)
             annotations = ScreenshotSupport.renumberingCounters(annotations)
             selectedID = annotation.id
@@ -1517,6 +1604,7 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
     private var scrollMonitor: Any?
     private var pointerMonitor: Any?
     private var middleDragMonitor: Any?
+    private var pickCancelMonitor: Any?
     private var middleDragLast: CGPoint?
     /// The canvas viewport's scroll position; the pan gestures and the
     /// AppKit scroll view they move share it.
@@ -1888,6 +1976,15 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
             }
             return event
         }
+        // Right-click leaves the eyedropper instead of opening a menu.
+        pickCancelMonitor = NSEvent.addLocalMonitorForEvents(matching: .rightMouseDown) { [weak self] event in
+            guard let self, let window = self.window,
+                  event.windowNumber == window.windowNumber,
+                  self.model.isPickingColor
+            else { return event }
+            self.model.cancelColorPicking()
+            return nil
+        }
         // Middle-drag pans the canvas like space-drag does: the SwiftUI
         // gesture only ever sees the primary button.
         middleDragMonitor = NSEvent.addLocalMonitorForEvents(
@@ -2012,6 +2109,8 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
         guard flags.isDisjoint(with: [.command, .control, .option]) else { return false }
 
         switch key {
+        case kVK_ANSI_C:
+            return model.copyHoveredColor(asRGB: flags.contains(.shift))
         case kVK_Delete, kVK_ForwardDelete:
             model.deleteSelected()
             return true
@@ -2023,7 +2122,9 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
             }
             return true
         case kVK_Escape:
-            if model.tool == .expandCanvas {
+            if model.isPickingColor {
+                model.cancelColorPicking()
+            } else if model.tool == .expandCanvas {
                 model.leaveCanvasExpansion()
             } else if model.tool == .crop, model.cropDraft != nil {
                 model.tool = .select
@@ -2270,6 +2371,10 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
         if let middleDragMonitor {
             NSEvent.removeMonitor(middleDragMonitor)
             self.middleDragMonitor = nil
+        }
+        if let pickCancelMonitor {
+            NSEvent.removeMonitor(pickCancelMonitor)
+            self.pickCancelMonitor = nil
         }
         if let keyMonitor {
             NSEvent.removeMonitor(keyMonitor)

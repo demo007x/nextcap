@@ -41,6 +41,7 @@ struct ScreenshotEditorView: View {
     @State private var railColumnHeight = CGFloat.infinity
     @State private var footerHeight = ScreenshotSupport.editorWrappedFooterHeight
     @State private var toolOptionsShown = false
+    @State private var colorCopyFlash = false
     @State private var shareAnchor = ShelfSharePickerAnchor.Anchor()
     @AppStorage(DefaultsKey.screenshotToolOrder) private var toolOrderRaw =
         ScreenshotSupport.Tool.defaultOrderStorage
@@ -714,6 +715,8 @@ struct ScreenshotEditorView: View {
         case .colors:
             HStack(spacing: 0) {
                 ForEach(ScreenshotSupport.ColorID.allCases, id: \.self) { colorDot($0, compact: true) }
+                customColorDot(compact: true)
+                eyedropperButton(compact: true)
             }
         case .strokes:
             HStack(spacing: 0) {
@@ -1010,9 +1013,18 @@ struct ScreenshotEditorView: View {
         .onContinuousHover { phase in
             switch phase {
             case .active(let location):
-                updateHoverCursor(at: imagePoint(from: location, zoom: zoom))
+                if model.isPickingColor {
+                    model.colorHoverPoint = imagePoint(from: location, zoom: zoom)
+                    NSCursor.crosshair.set()
+                } else {
+                    updateHoverCursor(at: imagePoint(from: location, zoom: zoom))
+                }
             case .ended:
-                NSCursor.arrow.set()
+                if model.isPickingColor {
+                    model.colorHoverPoint = nil
+                } else {
+                    NSCursor.arrow.set()
+                }
             }
         }
         .overlay(alignment: .topLeading) {
@@ -1020,6 +1032,9 @@ struct ScreenshotEditorView: View {
         }
         .overlay(alignment: .topLeading) {
             cropLoupeOverlay(zoom: zoom, canvasSize: canvasSize)
+        }
+        .overlay(alignment: .topLeading) {
+            colorLoupeOverlay(zoom: zoom, canvasSize: canvasSize)
         }
     }
 
@@ -1180,6 +1195,10 @@ struct ScreenshotEditorView: View {
     private func canvasGesture(zoom: CGFloat, available: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
+                if model.isPickingColor {
+                    model.colorHoverPoint = imagePoint(from: value.location, zoom: zoom)
+                    return
+                }
                 // Space turns the drag into a pan of the viewport: the canvas
                 // slides under the pointer instead of a mark following it.
                 if pan.inFlight {
@@ -1212,6 +1231,10 @@ struct ScreenshotEditorView: View {
                 drag.update(to: value.location)
             }
             .onEnded { value in
+                if model.isPickingColor {
+                    model.applyPickedColor(at: imagePoint(from: value.location, zoom: zoom))
+                    return
+                }
                 if pan.inFlight {
                     pan.inFlight = false
                     NSCursor.arrow.set()
@@ -1340,6 +1363,107 @@ struct ScreenshotEditorView: View {
         return CGPoint(x: x, y: y)
     }
 
+    // MARK: - Eyedropper loupe
+
+    private static let colorLoupeCardSize = CGSize(width: 132, height: 138)
+    private static let colorLoupeSurface = Color(white: 0.12).opacity(0.94)
+
+    /// The capture's pixel under the pointer, magnified with its value, so a
+    /// color is chosen by seeing it rather than by guessing at the image.
+    @ViewBuilder
+    private func colorLoupeOverlay(zoom: CGFloat, canvasSize: CGSize) -> some View {
+        if model.isPickingColor,
+           let point = model.colorHoverPoint,
+           let picked = model.sampledColor(at: point) {
+            let sourceRect = ScreenshotSupport.cropLoupeSampleRect(
+                around: point,
+                imageSize: model.imageSize,
+                sideLength: 14,
+                centredOnPixel: true)
+            if let sample = model.baseImage.cropping(to: sourceRect) {
+                let size = Self.cropLoupeSize
+                let frame = CGRect(x: 0, y: 0, width: size, height: size)
+                let target = ScreenshotSupport.captureLoupeTargetPixelRect(
+                    around: point, source: sourceRect, frame: frame)
+                VStack(spacing: 5) {
+                    ZStack(alignment: .topLeading) {
+                        Image(decorative: sample, scale: 1)
+                            .resizable()
+                            .interpolation(.none)
+                            .frame(width: size, height: size)
+                        Rectangle()
+                            .strokeBorder(Color.white, lineWidth: 1.5)
+                            .frame(width: max(target.width, 3), height: max(target.height, 3))
+                            .offset(x: target.minX, y: target.minY)
+                    }
+                    .frame(width: size, height: size)
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.9), lineWidth: 1.5)
+                    )
+                    HStack(spacing: 5) {
+                        RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                            .fill(Color(.sRGB, red: picked.red, green: picked.green,
+                                        blue: picked.blue, opacity: 1))
+                            .frame(width: 12, height: 12)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                                    .strokeBorder(Color.white.opacity(0.35), lineWidth: 0.5)
+                            )
+                        Text(colorCopyFlash ? strings.colorCopied : picked.hexString)
+                            .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                    }
+                    Text(picked.rgbText)
+                        .font(.system(size: 9, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.72))
+                        .lineLimit(1)
+                    Text(strings.colorCopyHint)
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.55))
+                        .lineLimit(1)
+                }
+                .frame(width: Self.colorLoupeCardSize.width,
+                       height: Self.colorLoupeCardSize.height)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Self.colorLoupeSurface)
+                )
+                .shadow(color: .black.opacity(0.45), radius: 8, y: 3)
+                .position(colorLoupePosition(for: point, zoom: zoom, canvasSize: canvasSize))
+                .allowsHitTesting(false)
+                .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                .task(id: model.colorCopiedAt) {
+                    guard model.colorCopiedAt != nil else { return }
+                    colorCopyFlash = true
+                    try? await Task.sleep(nanoseconds: 1_200_000_000)
+                    colorCopyFlash = false
+                }
+            }
+        }
+    }
+
+    private func colorLoupePosition(for point: CGPoint,
+                                    zoom: CGFloat,
+                                    canvasSize: CGSize) -> CGPoint {
+        let card = Self.colorLoupeCardSize
+        let halfWidth = card.width / 2
+        let halfHeight = card.height / 2
+        let gap: CGFloat = 16
+        let pad = model.backdropPaddingPixels
+        let anchor = CGPoint(x: (point.x + pad) * zoom,
+                             y: (point.y + pad) * zoom)
+        var x = anchor.x + halfWidth + gap
+        var y = anchor.y - halfHeight - gap
+        if x + halfWidth > canvasSize.width { x = anchor.x - halfWidth - gap }
+        if y - halfHeight < 0 { y = anchor.y + halfHeight + gap }
+        x = min(max(x, halfWidth), max(halfWidth, canvasSize.width - halfWidth))
+        y = min(max(y, halfHeight), max(halfHeight, canvasSize.height - halfHeight))
+        return CGPoint(x: x, y: y)
+    }
+
     // MARK: - Selection and crop chrome
 
     private func drawSelectionChrome(_ cg: CGContext) {
@@ -1432,7 +1556,7 @@ struct ScreenshotEditorView: View {
             InlineTextEditor(text: $model.editingText,
                              placeholder: strings.textPlaceholder,
                              font: .systemFont(ofSize: fontSize, weight: .semibold),
-                             textColor: ScreenshotRenderer.nsColor(annotation.color),
+                             textColor: ScreenshotRenderer.nsColor(for: annotation),
                              onCommit: { model.commitText(editingID) })
                 .frame(width: innerWidth, height: layout.height * zoom)
                 .padding(.horizontal, 6)
@@ -1939,6 +2063,8 @@ struct ScreenshotEditorView: View {
                     ForEach(ScreenshotSupport.ColorID.allCases, id: \.self) { colorID in
                         colorDot(colorID)
                     }
+                    customColorDot()
+                    eyedropperButton()
                 }
                 Divider().frame(height: 16)
                 if showsTextSizeControls {
@@ -2061,6 +2187,7 @@ struct ScreenshotEditorView: View {
         let selected = model.color == colorID
         return Button {
             withAnimation(.spring(response: 0.22, dampingFraction: 0.7)) {
+                model.customColor = nil
                 model.color = colorID
             }
         } label: {
@@ -2084,6 +2211,65 @@ struct ScreenshotEditorView: View {
         }
         .buttonStyle(.borderless)
         .accessibilityLabel(strings.colorLabel)
+    }
+
+    /// The pixel color last taken with the eyedropper, offered as an extra
+    /// swatch after the presets so it stays one click away.
+    @ViewBuilder
+    private func customColorDot(compact: Bool = false) -> some View {
+        if let rgb = model.lastCustomColor {
+            let selected = model.customColor != nil
+            Button {
+                withAnimation(.spring(response: 0.22, dampingFraction: 0.7)) {
+                    model.customColor = rgb
+                }
+            } label: {
+                ZStack {
+                    Circle()
+                        .fill(Color(.sRGB, red: rgb.red, green: rgb.green, blue: rgb.blue, opacity: 1))
+                        .frame(width: compact ? 15 : 17, height: compact ? 15 : 17)
+                        .overlay(
+                            Circle().strokeBorder(InlineToolbarStyle.hairline, lineWidth: 0.5)
+                        )
+                    if selected {
+                        Circle()
+                            .strokeBorder(compact ? InlineToolbarStyle.accent
+                                                  : Color.primary.opacity(0.9),
+                                          lineWidth: 1.5)
+                            .frame(width: compact ? 20 : 23, height: compact ? 20 : 23)
+                    }
+                }
+                .frame(width: compact ? 20 : 24, height: 24)
+                .scaleEffect(selected && !compact ? 1.05 : 1)
+            }
+            .buttonStyle(.borderless)
+            .screenshotSafeHelp(strings.customColor)
+            .accessibilityLabel(strings.customColor)
+        }
+    }
+
+    /// Opens the eyedropper, which reads the capture rather than the screen.
+    private func eyedropperButton(compact: Bool = false) -> some View {
+        let active = model.isPickingColor
+        return Button {
+            if active {
+                model.cancelColorPicking()
+            } else {
+                model.beginColorPicking()
+            }
+        } label: {
+            Image(systemName: "eyedropper")
+                .font(.system(size: compact ? 11.5 : 12, weight: .semibold))
+                .foregroundStyle(active ? InlineToolbarStyle.accent : Color.primary.opacity(0.6))
+                .frame(width: compact ? 20 : 24, height: 24)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(active ? InlineToolbarStyle.accentWell : .clear)
+                )
+        }
+        .buttonStyle(.borderless)
+        .screenshotSafeHelp("\(strings.pickColor) · C HEX · ⇧C RGB · Esc")
+        .accessibilityLabel(strings.pickColor)
     }
 
     /// Line-weight glyphs with three increasing stroke widths.

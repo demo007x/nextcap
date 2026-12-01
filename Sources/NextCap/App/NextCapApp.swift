@@ -21,6 +21,13 @@ struct NextCapApp: App {
                 ScreenCaptureService.shared.capture(initial: .screenshot)
             }
 
+            // 有上次选区时按该区域直接出图并打开就地编辑器（胶囊工具条），
+            // 不再多一步调框；没有记录时退化成一次普通截屏。
+            // 菜单内容不随静态记录刷新，因此不按有无记录置灰。
+            Button(strings.repeatLastRegion) {
+                ScreenCaptureService.shared.capture(initial: .screenshot, repeatLastRegion: true)
+            }
+
             Button(strings.scrollingCaptureTitle) {
                 ScreenCaptureService.shared.capture(initial: .scrolling)
             }

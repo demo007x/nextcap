@@ -42,11 +42,13 @@ Most screenshot tools are either bloated subscription suites, or charge separate
 
 - **Region capture.** Freeze the screen, then frame the area, with window snapping, a pixel magnifier at the cursor, and a color picker.
 - **Window and full-screen capture.** A window is read from its own buffer, so its corners stay round and neighboring windows never leak in.
+- **Repeat a region.** The menu bar repeats the last captured region in one step and opens the inline editor, ready to annotate.
 - **Offline OCR.** Recognize text and QR codes with Vision, entirely on device.
 
 ### Annotate and edit
 
 - **Inline annotation.** After release the selection stays pinned and a pill toolbar floats along its edge: 15 tools, inline color / width / style, ✓ to copy when done, and one-click switches to recording or scrolling capture that reuse the same region.
+- **Eyedropper.** The pipette at the end of the color row reads a color from the capture: a pixel loupe beside the cursor shows HEX / RGB, dragging previews live, release applies the color and stays in picking mode, `C` copies the HEX value, `⇧C` copies `rgb(...)`, and `Esc` or right-click leaves. The picked color is kept as a custom swatch.
 - **Full editor.** Arrows, shapes, freehand, text, mosaic and blur, crop, watermark, and background, with undo / redo and per-tool shortcuts.
 - **Pins and history.** Keep a capture on screen as a pin, or reopen any recent capture from history.
 

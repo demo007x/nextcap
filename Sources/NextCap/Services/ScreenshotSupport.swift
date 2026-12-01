@@ -91,8 +91,11 @@ enum ScreenCaptureTool: String, CaseIterable {
         }
     }
 
+    /// A menu item or a feature button has already picked this tool, so the
+    /// session must not offer another one. Only a shortcut entry may open the
+    /// chooser first, and only when that tool's preference allows it.
     func showsCaptureMenu(fromShortcut: Bool, defaults: UserDefaults = .standard) -> Bool {
-        !fromShortcut || (defaults.object(forKey: showCaptureMenuOnShortcutKey) as? Bool ?? true)
+        fromShortcut && (defaults.object(forKey: showCaptureMenuOnShortcutKey) as? Bool ?? true)
     }
 
     /// A running recording blocks the capture menu, because picking recording
@@ -199,8 +202,8 @@ enum ScreenshotSupport {
 
     /// The one dim weight for a whole capture: hovering, dragging, the frozen
     /// post-release frame and the in-place editor's mask all sit at the same
-    /// black, so the mask never shifts under the eye when the mouse is
-    /// released and the editor takes over.
+    /// black, including the live notch-controls surface, so the mask never
+    /// shifts under the eye when the mouse goes down or the editor takes over.
     static let selectionDimBlack: CGFloat = 0.35
 
     /// Where a capture's mask and the controls above it ride. Both levels
@@ -210,37 +213,10 @@ enum ScreenshotSupport {
     static let captureMaskLevel = NSWindow.Level(88)
     static let captureControlsLevel = NSWindow.Level(89)
 
-    static func selectionDimAlpha(notchControls: Bool, isFrozen: Bool, isDragging: Bool) -> CGFloat {
-        if notchControls { return isDragging ? 0.18 : 0 }
-        return selectionDimBlack
-    }
-
     static func captureGuideIsVisible(pointerOnDisplay: Bool,
                                       selectionInProgress: Bool,
                                       capturePending: Bool) -> Bool {
         pointerOnDisplay && !selectionInProgress && !capturePending
-    }
-
-    static func fullScreenCaptureControlIsAvailable(selectedTool: ScreenCaptureTool?,
-                                                    standaloneScreenshot: Bool,
-                                                    requiresDraggedRegion: Bool,
-                                                    scrollingCaptureEnabled: Bool) -> Bool {
-        let isScreenshot = standaloneScreenshot || selectedTool == .screenshot
-        return isScreenshot && !requiresDraggedRegion && !scrollingCaptureEnabled
-    }
-
-    static func fullScreenCaptureControlIsVisible(isAvailable: Bool,
-                                                  pointerOnDisplay: Bool,
-                                                  selectionInProgress: Bool,
-                                                  capturePending: Bool) -> Bool {
-        isAvailable && pointerOnDisplay && !selectionInProgress && !capturePending
-    }
-
-    static func fullScreenCaptureControlTopInset(screenChromeHeight: CGFloat,
-                                                 notchControlsHeight: CGFloat?) -> CGFloat {
-        let chrome = screenChromeHeight.isFinite ? max(0, screenChromeHeight) : 0
-        let controls = notchControlsHeight.flatMap { $0.isFinite ? max(0, $0) : nil } ?? 0
-        return max(chrome, controls) + 12
     }
 
     /// Whether the guide should advertise repeating the last capture region.
@@ -1841,6 +1817,58 @@ enum ScreenshotSupport {
         }
     }
 
+    /// An exact color taken from the capture, beside the eight presets.
+    struct RGB: Equatable {
+        var red: Double
+        var green: Double
+        var blue: Double
+
+        init(red: Double, green: Double, blue: Double) {
+            self.red = red
+            self.green = green
+            self.blue = blue
+        }
+
+        init(_ components: (red: Double, green: Double, blue: Double)) {
+            self.init(red: components.red, green: components.green, blue: components.blue)
+        }
+
+        /// Stored in preferences as `#RRGGBB`; anything else reads as no color.
+        init?(hex: String?) {
+            guard let raw = hex?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !raw.isEmpty
+            else { return nil }
+            let digits = raw.hasPrefix("#") ? String(raw.dropFirst()) : raw
+            guard digits.count == 6, let value = UInt32(digits, radix: 16) else { return nil }
+            self.init(red: Double((value >> 16) & 0xFF) / 255,
+                      green: Double((value >> 8) & 0xFF) / 255,
+                      blue: Double(value & 0xFF) / 255)
+        }
+
+        private var channels: (red: Int, green: Int, blue: Int) {
+            (Int((red * 255).rounded()),
+             Int((green * 255).rounded()),
+             Int((blue * 255).rounded()))
+        }
+
+        var hexString: String {
+            String(format: "#%02X%02X%02X", channels.red, channels.green, channels.blue)
+        }
+
+        var rgbText: String {
+            "R \(channels.red)  G \(channels.green)  B \(channels.blue)"
+        }
+
+        /// CSS form, which is what most app and web color fields accept.
+        var cssText: String {
+            "rgb(\(channels.red), \(channels.green), \(channels.blue))"
+        }
+
+        /// Counter labels flip to dark only on a near-white fill, which is
+        /// what the preset's white did before custom colors existed.
+        var isVeryLight: Bool { red > 0.95 && green > 0.95 && blue > 0.95 }
+    }
+
     enum ColorID: String, CaseIterable {
         case red, orange, yellow, green, blue, purple, black, white
 
@@ -2048,6 +2076,9 @@ enum ScreenshotSupport {
         var points: [CGPoint]
         var text: String
         var color: ColorID
+        /// A color picked from the capture; when present it draws instead of
+        /// the preset, which stays remembered for the color row's ring.
+        var customColor: RGB?
         var stroke: StrokeID
         var textSize: Int
         /// Where a text annotation's lines turn over, fixed when the text is
@@ -2069,6 +2100,7 @@ enum ScreenshotSupport {
              points: [CGPoint] = [],
              text: String = "",
              color: ColorID = .red,
+             customColor: RGB? = nil,
              stroke: StrokeID = .medium,
              textSize: Int = ScreenshotSupport.defaultTextSize,
              textWrapWidth: CGFloat? = nil,
@@ -2086,6 +2118,7 @@ enum ScreenshotSupport {
             self.points = points
             self.text = text
             self.color = color
+            self.customColor = customColor
             self.stroke = stroke
             self.textSize = textSize
             self.textWrapWidth = textWrapWidth
@@ -2101,6 +2134,8 @@ enum ScreenshotSupport {
             self.imageAsset = imageAsset
             self.renderReferenceSize = renderReferenceSize
         }
+
+        var effectiveColor: RGB { customColor ?? RGB(color.components) }
     }
 
     /// The style values the editor controls should show for a picked mark.
@@ -2112,6 +2147,7 @@ enum ScreenshotSupport {
         var blurLevel: Int? = nil
         var blurStyle: BlurStyleID? = nil
         var blurTextOnly: Bool? = nil
+        var customColor: RGB? = nil
     }
 
     static func selectionStyle(for annotation: Annotation) -> SelectionStyle {
@@ -2119,20 +2155,24 @@ enum ScreenshotSupport {
         case .arrow:
             return SelectionStyle(color: annotation.color,
                                   stroke: annotation.stroke,
-                                  arrowStyle: annotation.arrowStyle)
+                                  arrowStyle: annotation.arrowStyle,
+                                  customColor: annotation.customColor)
         case .line, .rect, .ellipse, .freehand:
             return SelectionStyle(color: annotation.color,
                                   stroke: annotation.stroke,
-                                  arrowStyle: nil)
+                                  arrowStyle: nil,
+                                  customColor: annotation.customColor)
         case .text:
             return SelectionStyle(color: annotation.color,
                                   stroke: nil,
                                   arrowStyle: nil,
-                                  textSize: annotation.textSize)
+                                  textSize: annotation.textSize,
+                                  customColor: annotation.customColor)
         case .highlight, .counter, .redact:
             return SelectionStyle(color: annotation.color,
                                   stroke: nil,
-                                  arrowStyle: nil)
+                                  arrowStyle: nil,
+                                  customColor: annotation.customColor)
         case .pixelate:
             return SelectionStyle(color: nil,
                                   stroke: nil,

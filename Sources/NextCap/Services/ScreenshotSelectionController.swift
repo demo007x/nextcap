@@ -101,7 +101,6 @@ final class ScreenshotSelectionController {
         selectionInProgress = active
         panels.forEach {
             $0.overlayView.refreshGuideVisibility()
-            $0.overlayView.refreshFullScreenControlVisibility()
         }
         if active != previous {
             screenCaptureOptions?.onSelectionProgressChange?(active)
@@ -111,21 +110,12 @@ final class ScreenshotSelectionController {
         didSet {
             panels.forEach {
                 $0.overlayView.refreshCaptureGuide()
-                $0.overlayView.refreshFullScreenControlVisibility()
                 $0.overlayView.needsDisplay = true
             }
         }
     }
     fileprivate var offersScrollingCapture: Bool {
         supportsScrollingCapture && (activeTool == .screenshot || activeTool == .scrolling)
-    }
-    fileprivate var offersFullScreenCapture: Bool {
-        acceptsCaptureInput && activeMode == .image
-            && ScreenshotSupport.fullScreenCaptureControlIsAvailable(
-                selectedTool: activeTool,
-                standaloneScreenshot: screenCaptureOptions == nil,
-                requiresDraggedRegion: requiresDraggedRegion,
-                scrollingCaptureEnabled: scrollingCaptureEnabled)
     }
     fileprivate var acceptsWindowClick: Bool {
         acceptsCaptureInput && activeMode != .color && !requiresDraggedRegion
@@ -190,6 +180,10 @@ final class ScreenshotSelectionController {
     /// Named at the head of the hint bar so the surface never leaves the
     /// person guessing what the area they are about to pick is for.
     private let purpose: String?
+    /// Menu「Repeat last region」captures the stored rectangle in one step:
+    /// the surface never waits for a drag or a Return, it crops the frozen
+    /// display and hands straight over to the in-place editor.
+    private let repeatsLastRegion: Bool
 
     init(freeze: Bool,
          includePointer: Bool,
@@ -199,12 +193,14 @@ final class ScreenshotSelectionController {
          mode: Mode = .image,
          supportsScrollingCapture: Bool = false,
          requiresDraggedRegion: Bool = false,
+         repeatLastRegion: Bool = false,
          screenCaptureOptions: ScreenCaptureSelectionOptions? = nil) {
         self.freeze = freeze
         self.includePointer = includePointer
         self.hideNextCapWindows = hideNextCapWindows
         self.otherProtectedWindowIDs = protectedWindowIDs
         self.purpose = purpose
+        self.repeatsLastRegion = repeatLastRegion
         self.baseMode = mode
         self.supportsScrollingCapture = supportsScrollingCapture
         self.requiresDraggedRegion = requiresDraggedRegion
@@ -292,11 +288,17 @@ final class ScreenshotSelectionController {
             finish(.failed)
             return
         }
+        // 菜单「重复上次选区」一步出图：冻结帧到手就按存下的矩形裁切，直接交给
+        // 就地编辑器（胶囊工具条）。面板此时尚未上屏，所以框选手势和可调状态都不
+        // 出现；交接仍由 finish 的 completion 在本次调用内同步完成，不闪屏。
+        if repeatsLastRegion, let last = Self.lastRegion,
+           let panel = panels.first(where: { $0.displayID == last.displayID }) {
+            confirmRegion(last.viewRect, on: panel)
+            return
+        }
         // Each guide was built inside its panel's initializer, before that
-        // panel joined `panels`, so the repeat hint could not see the display
-        // holding the stored region yet.
+        // panel joined `panels`, so it saw a snapshot of the session state.
         panels.forEach { $0.overlayView.refreshCaptureGuide() }
-        screenCaptureOptions?.offersRepeatLastRegion = offersRepeatLastRegion
         installKeyMonitor()
         // Give key ownership to only one destination. Opening and immediately
         // resigning a full-screen key panel can flash the surrounding chrome.
@@ -329,7 +331,6 @@ final class ScreenshotSelectionController {
         }
         scrollingCaptureEnabled = activeTool == .scrolling
         loupeEnabled = isPickingColor
-        screenCaptureOptions?.offersRepeatLastRegion = offersRepeatLastRegion
         if isPickingColor, !freeze { loadLiveLoupeImages() }
         panels.forEach { $0.overlayView.captureToolDidChange() }
         if selectionInProgress { setSelectionInProgress(false) }
@@ -382,14 +383,6 @@ final class ScreenshotSelectionController {
         sourceRefreshPending = false
         panels.forEach {
             $0.overlayView.refreshPointerState()
-            $0.overlayView.refreshFullScreenControlVisibility()
-        }
-    }
-
-    func placeFullScreenControlBelowNotch(screenFrame: CGRect, surfaceHeight: CGFloat) {
-        for panel in panels {
-            panel.overlayView.setNotchCaptureControlsHeight(
-                panel.screenFrame == screenFrame ? surfaceHeight : nil)
         }
     }
 
@@ -486,6 +479,8 @@ final class ScreenshotSelectionController {
         guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
               let tool = ScreenCaptureTool.matchingShortcut(event.charactersIgnoringModifiers),
               let screenCaptureOptions,
+              // 菜单与按钮已经选定了工具，会话内只接受这一个。
+              screenCaptureOptions.showsCaptureMenu,
               screenCaptureOptions.availableTools.contains(tool)
         else { return false }
         screenCaptureOptions.select(tool)
@@ -509,7 +504,13 @@ final class ScreenshotSelectionController {
 
     private func toggleScrollingCapture() {
         guard offersScrollingCapture else { return }
-        if let screenCaptureOptions, screenCaptureOptions.availableTools.contains(.scrolling) {
+        guard let screenCaptureOptions else {
+            scrollingCaptureEnabled.toggle()
+            return
+        }
+        // 菜单与按钮已经选定了工具，会话内不再切换。
+        guard screenCaptureOptions.showsCaptureMenu else { return }
+        if screenCaptureOptions.availableTools.contains(.scrolling) {
             screenCaptureOptions.select(scrollingCaptureEnabled ? .screenshot : .scrolling)
         } else {
             // A screenshot shortcut used over a recording has a single-tool
@@ -519,7 +520,7 @@ final class ScreenshotSelectionController {
         panels.forEach { $0.overlayView.refreshPointerState() }
     }
 
-    private func toggleLoupe() {
+    fileprivate func toggleLoupe() {
         loupeEnabled.toggle()
         // Live mode has no frozen shot to sample. Pixels are fetched only
         // when the loupe actually turns on, and fresh each time, so it
@@ -805,12 +806,7 @@ final class ScreenshotSelectionController {
         captureFullDisplay(on: panel)
     }
 
-    fileprivate func captureFullScreenFromControl(on panel: ScreenshotOverlayPanel) {
-        guard offersFullScreenCapture else { return }
-        captureFullDisplay(on: panel)
-    }
-
-    private func captureFullDisplay(on panel: ScreenshotOverlayPanel) {
+    fileprivate func captureFullDisplay(on panel: ScreenshotOverlayPanel) {
         markCapturePending()
         if activeMode == .geometry {
             let whole = CGRect(origin: .zero, size: panel.screenFrame.size)
@@ -1007,11 +1003,8 @@ private enum BackgroundCursor {
 private final class ScreenshotOverlayPanel: OverlayPanel {
     let screenFrame: CGRect
     let displayID: CGDirectDisplayID
-    /// Height reserved by macOS chrome at the top of this display. The
-    /// full-screen action stays below it even when there is no notch surface.
-    let topChromeHeight: CGFloat
-    private(set) var frozenImage: CGImage?
     let pixelScale: CGFloat
+    private(set) var frozenImage: CGImage?
     private(set) var overlayViewStorage: ScreenshotOverlayView!
     private var backdropView: NSImageView!
 
@@ -1035,8 +1028,6 @@ private final class ScreenshotOverlayPanel: OverlayPanel {
          screenCaptureOptions: ScreenCaptureSelectionOptions?) {
         screenFrame = screen.frame
         displayID = screen.displayID
-        topChromeHeight = max(screen.safeAreaInsets.top,
-                              screen.frame.maxY - screen.visibleFrame.maxY)
         self.frozenImage = frozenImage
         pixelScale = screen.backingScaleFactor
         super.init(contentRect: screen.frame,
@@ -1136,11 +1127,6 @@ private final class ScreenshotOverlayView: NSView {
     private let purpose: String?
     private let screenCaptureOptions: ScreenCaptureSelectionOptions?
     private let guideHost: PassThroughHostingView<CaptureGuideView>
-    private let fullScreenHost: PassThroughHostingView<FullScreenCaptureButton>
-    private var notchCaptureControlsHeight: CGFloat?
-    private var fullScreenControlHovered = false
-    private var deferredNotchCaptureControlsHeight: CGFloat?
-    private var hasDeferredNotchCaptureControlsHeight = false
 
     private var dragOrigin: CGPoint?
     private var lastDragPoint: CGPoint = .zero
@@ -1156,7 +1142,6 @@ private final class ScreenshotOverlayView: NSView {
     var isCapturePending = false {
         didSet {
             refreshGuideVisibility()
-            refreshFullScreenControlVisibility()
             needsDisplay = true
         }
     }
@@ -1214,28 +1199,18 @@ private final class ScreenshotOverlayView: NSView {
             requiresDraggedRegion: controller.requiresDraggedRegion,
             scrollingCaptureEnabled: controller.scrollingCaptureEnabled,
             loupeEnabled: controller.loupeEnabled,
+            onToggleLoupe: { [weak controller] in controller?.toggleLoupe() },
             screenCaptureOptions: screenCaptureOptions))
         host.passesThrough = screenCaptureOptions == nil
         guideHost = host
-        let hoverRelay = FullScreenControlHoverRelay()
-        let fullScreen = PassThroughHostingView(interactiveRootView: FullScreenCaptureButton(
-            action: { [weak controller, weak panel] in
-                guard let controller, let panel else { return }
-                controller.captureFullScreenFromControl(on: panel)
-            },
-            hoverChanged: { hoverRelay.update($0) }))
-        fullScreenHost = fullScreen
         super.init(frame: frame)
-        hoverRelay.changed = { [weak self] in self?.fullScreenControlHoverChanged($0) }
         let tracking = NSTrackingArea(rect: .zero,
                                       options: [.activeAlways, .mouseMoved, .mouseEnteredAndExited,
                                                 .inVisibleRect],
                                       owner: self)
         addTrackingArea(tracking)
         addSubview(guideHost)
-        addSubview(fullScreenHost)
         refreshGuideVisibility()
-        refreshFullScreenControlVisibility()
     }
 
     @available(*, unavailable)
@@ -1249,9 +1224,13 @@ private final class ScreenshotOverlayView: NSView {
     /// for the active app, so the pointer is set on every pointer event: the
     /// crosshair over the area to pick, the arrow over the clickable controls.
     private func refreshCursor(at point: CGPoint) {
-        let overControl = pointerIsOverFullScreenControl(point)
-            || (!guideHost.isHidden && !guideHost.passesThrough && guideHost.frame.contains(point))
-        (overControl ? NSCursor.arrow : NSCursor.crosshair).set()
+        let overControl = !guideHost.isHidden && !guideHost.passesThrough
+            && guideHost.frame.contains(point)
+        if overControl {
+            NSCursor.arrow.set()
+            return
+        }
+        NSCursor.crosshair.set()
     }
 
     override func layout() {
@@ -1265,17 +1244,6 @@ private final class ScreenshotOverlayView: NSView {
                                  y: bounds.maxY - height - 32,
                                  width: width,
                                  height: height)
-        let availableWidth = max(1, bounds.width - 32)
-        let fitting = fullScreenHost.fittingSize
-        let fullScreenWidth = min(max(fitting.width, 1), availableWidth)
-        let fullScreenHeight = max(fitting.height, 32)
-        let topInset = ScreenshotSupport.fullScreenCaptureControlTopInset(
-            screenChromeHeight: panel?.topChromeHeight ?? 0,
-            notchControlsHeight: notchCaptureControlsHeight)
-        fullScreenHost.frame = CGRect(x: bounds.midX - fullScreenWidth / 2,
-                                      y: topInset,
-                                      width: fullScreenWidth,
-                                      height: fullScreenHeight)
     }
 
     /// An explicit location covers pointer warps, whose new position may not
@@ -1291,7 +1259,7 @@ private final class ScreenshotOverlayView: NSView {
         } else {
             hoveredWindow = nil
         }
-        refreshFullScreenControlVisibility()
+        updatePointerHover(point)
         if pointerIsInside { refreshCursor(at: point) }
         needsDisplay = true
     }
@@ -1333,6 +1301,7 @@ private final class ScreenshotOverlayView: NSView {
             requiresDraggedRegion: controller?.requiresDraggedRegion ?? false,
             scrollingCaptureEnabled: controller?.scrollingCaptureEnabled ?? false,
             loupeEnabled: controller?.loupeEnabled ?? false,
+            onToggleLoupe: { [weak controller] in controller?.toggleLoupe() },
             screenCaptureOptions: screenCaptureOptions)
     }
 
@@ -1342,7 +1311,6 @@ private final class ScreenshotOverlayView: NSView {
         hoveredWindow = nil
         refreshGuideVisibility()
         refreshCaptureGuide()
-        refreshFullScreenControlVisibility()
         needsLayout = true
         needsDisplay = true
         refreshPointerState()
@@ -1355,7 +1323,6 @@ private final class ScreenshotOverlayView: NSView {
         controller?.currentPointerLocation = nil
         let point = convert(event.locationInWindow, from: nil)
         updatePointerHover(point)
-        refreshFullScreenControlVisibility()
         refreshCursor(at: point)
         needsDisplay = true
     }
@@ -1363,7 +1330,6 @@ private final class ScreenshotOverlayView: NSView {
     override func mouseEntered(with event: NSEvent) {
         refreshPointerState()
         refreshGuideVisibility()
-        refreshFullScreenControlVisibility()
     }
 
     // System chrome can take pointer ownership without the pointer leaving
@@ -1372,7 +1338,6 @@ private final class ScreenshotOverlayView: NSView {
     override func mouseExited(with event: NSEvent) {
         refreshPointerState()
         refreshGuideVisibility()
-        refreshFullScreenControlVisibility()
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -1481,6 +1446,10 @@ private final class ScreenshotOverlayView: NSView {
             guideHost.isHidden = true
             return
         }
+        if screenCaptureOptions?.omitsCaptureGuide == true {
+            guideHost.isHidden = true
+            return
+        }
         let global = controller?.currentPointerLocation ?? NSEvent.mouseLocation
         guideHost.isHidden = !ScreenshotSupport.captureGuideIsVisible(
             pointerOnDisplay: NSMouseInRect(global, panel.screenFrame, false),
@@ -1488,69 +1457,12 @@ private final class ScreenshotOverlayView: NSView {
             capturePending: isCapturePending)
     }
 
-    func setNotchCaptureControlsHeight(_ height: CGFloat?) {
-        // The island collapses on its own timer. Do not move the action out
-        // from under a pointer that is already aiming at it; apply the latest
-        // surface geometry as soon as the pointer leaves instead.
-        if fullScreenControlHovered {
-            deferredNotchCaptureControlsHeight = height
-            hasDeferredNotchCaptureControlsHeight = true
-            return
-        }
-        notchCaptureControlsHeight = height
-        needsLayout = true
-    }
-
-    func refreshFullScreenControlVisibility() {
-        guard let panel else {
-            fullScreenHost.isHidden = true
-            resetFullScreenControlHover()
-            return
-        }
-        let global = controller?.currentPointerLocation ?? NSEvent.mouseLocation
-        let hidden = !ScreenshotSupport.fullScreenCaptureControlIsVisible(
-            isAvailable: controller?.offersFullScreenCapture ?? false,
-            pointerOnDisplay: NSMouseInRect(global, panel.screenFrame, false),
-            selectionInProgress: controller?.selectionInProgress ?? true,
-            capturePending: isCapturePending)
-        fullScreenHost.isHidden = hidden
-        if hidden { resetFullScreenControlHover() }
-    }
-
-    private func pointerIsOverFullScreenControl(_ point: CGPoint) -> Bool {
-        !fullScreenHost.isHidden && fullScreenHost.frame.contains(point)
-    }
-
     private func updatePointerHover(_ point: CGPoint) {
         pointerIsInside = true
         hoverPoint = point
         hoveredWindow = highlightWindows && controller?.acceptsWindowClick == true
-                && !pointerIsOverFullScreenControl(point)
             ? ScreenshotSupport.window(at: point, in: windows)
             : nil
-    }
-
-    private func fullScreenControlHoverChanged(_ hovered: Bool) {
-        fullScreenControlHovered = hovered
-        if !hovered { applyDeferredNotchCaptureControlsHeight() }
-        // SwiftUI owns the pill's hover tracking, while AppKit owns the
-        // window highlight. Re-evaluate the latter on the same transition.
-        refreshPointerState()
-    }
-
-    private func resetFullScreenControlHover() {
-        guard fullScreenControlHovered else { return }
-        fullScreenControlHovered = false
-        applyDeferredNotchCaptureControlsHeight()
-    }
-
-    private func applyDeferredNotchCaptureControlsHeight() {
-        if hasDeferredNotchCaptureControlsHeight {
-            notchCaptureControlsHeight = deferredNotchCaptureControlsHeight
-            deferredNotchCaptureControlsHeight = nil
-            hasDeferredNotchCaptureControlsHeight = false
-            needsLayout = true
-        }
     }
 
     // MARK: Drawing
@@ -1560,12 +1472,8 @@ private final class ScreenshotOverlayView: NSView {
               let controller,
               let panel
         else { return }
-        // Opening controls in the notch should not darken the whole desktop.
-        // Keep selection feedback, without the initial full-screen dim/tint.
         let notchChooser = screenCaptureOptions?.controlsInNotch == true
-        let dimAlpha = ScreenshotSupport.selectionDimAlpha(notchControls: notchChooser,
-                                                          isFrozen: frozenImage != nil, isDragging: isDragging)
-        context.setFillColor(CGColor(gray: 0, alpha: dimAlpha))
+        context.setFillColor(CGColor(gray: 0, alpha: ScreenshotSupport.selectionDimBlack))
         if selection.width > 0, selection.height > 0 {
             context.beginPath()
             context.addRect(bounds)
@@ -1588,16 +1496,12 @@ private final class ScreenshotOverlayView: NSView {
             context.addPath(hole)
             context.fillPath(using: .evenOdd)
             drawSelectionChrome(context, pixelScale: panel.pixelScale)
-        } else if dragOrigin == nil, hoveredWindow != nil {
-            if let hovered = hoveredWindow {
-                context.beginPath()
-                context.addRect(bounds)
-                context.addRect(hovered.frame)
-                context.fillPath(using: .evenOdd)
-                if !notchChooser || pointerHasMoved { drawWindowHighlight(context, rect: hovered.frame) }
-            } else {
-                context.fill(bounds)
-            }
+        } else if dragOrigin == nil, let hovered = hoveredWindow {
+            // Keep the mask whole over the target window. Punching it out and
+            // washing it blue made opening a capture read lighter than the
+            // moment the mouse goes down; the outline alone names the window.
+            context.fill(bounds)
+            if !notchChooser || pointerHasMoved { drawWindowHighlight(context, rect: hovered.frame) }
         } else {
             context.fill(bounds)
         }
@@ -1657,9 +1561,6 @@ private final class ScreenshotOverlayView: NSView {
                           cornerWidth: 9,
                           cornerHeight: 9,
                           transform: nil)
-        context.addPath(path)
-        context.setFillColor(CGColor(srgbRed: 0.35, green: 0.62, blue: 1, alpha: 0.14))
-        context.fillPath()
         context.addPath(path)
         context.setStrokeColor(CGColor(srgbRed: 0.35, green: 0.62, blue: 1, alpha: 0.95))
         context.setLineWidth(2.5)
@@ -1903,74 +1804,18 @@ private final class ScreenshotOverlayView: NSView {
 
 }
 
-private final class FullScreenControlHoverRelay {
-    var changed: ((Bool) -> Void)?
-    func update(_ hovered: Bool) { changed?(hovered) }
-}
-
 private final class PassThroughHostingView<Content: View>: NSHostingView<Content> {
     var passesThrough = true
-    var acceptsFirstClick = false
     /// The guide gets its frame from the overlay's layout. Its changing
-    /// ideal size must not resize the shielding window. Other hosts keep
-    /// intrinsic sizing, including the full-screen button measured by layout.
+    /// ideal size must not resize the shielding window.
     convenience init(fixedFrameRootView rootView: Content) {
         self.init(rootView: rootView)
         sizingOptions = []
         safeAreaRegions = []
         translatesAutoresizingMaskIntoConstraints = true
     }
-    /// Capture actions remain clickable while the Dynamic Island panel owns
-    /// key focus. Keep both parts of that policy on the interactive host.
-    convenience init(interactiveRootView rootView: Content) {
-        self.init(rootView: rootView)
-        passesThrough = false
-        acceptsFirstClick = true
-    }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
-        acceptsFirstClick || super.acceptsFirstMouse(for: event)
-    }
     override func hitTest(_ point: NSPoint) -> NSView? {
         passesThrough ? nil : super.hitTest(point)
-    }
-}
-
-private struct FullScreenCaptureButton: View {
-    let action: () -> Void
-    let hoverChanged: (Bool) -> Void
-    @ObservedObject private var l10n = L10n.shared
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            Label(FeatureStrings.screenshot(l10n.language).fullScreenCaptureButton,
-                  systemImage: "rectangle.inset.filled")
-                .font(.callout.weight(.semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .padding(.horizontal, 14)
-                .frame(minHeight: 32)
-                .contentShape(Capsule(style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.primary)
-        .background(CaptureChromeBackdrop(
-            material: .regularMaterial,
-            shape: Capsule(style: .continuous)))
-        .overlay {
-            Capsule(style: .continuous)
-                .strokeBorder(Color.primary.opacity(isHovered ? 0.34 : 0.12),
-                              lineWidth: isHovered ? 1.5 : 1)
-        }
-        .scaleEffect(isHovered ? 1.02 : 1)
-        .animation(.easeOut(duration: 0.12), value: isHovered)
-        .onHover {
-            isHovered = $0
-            hoverChanged($0)
-        }
-        .shadow(color: .black.opacity(0.20), radius: 12, y: 5)
-        .help(FeatureStrings.screenshot(l10n.language).fullScreenShortcutTitle)
-        .accessibilityLabel(FeatureStrings.screenshot(l10n.language).fullScreenCaptureButton)
     }
 }
 
@@ -2013,19 +1858,24 @@ private struct CaptureGuideView: View {
     let requiresDraggedRegion: Bool
     let scrollingCaptureEnabled: Bool
     let loupeEnabled: Bool
+    let onToggleLoupe: () -> Void
     let screenCaptureOptions: ScreenCaptureSelectionOptions?
 
     var body: some View {
         if let screenCaptureOptions {
-            UnifiedCaptureGuideContent(strings: strings,
-                                       isFrozen: isFrozen,
-                                       options: screenCaptureOptions,
-                                       offersScrollingCapture: offersScrollingCapture,
-                                       offersRepeatLastRegion: offersRepeatLastRegion,
-                                       scrollingCaptureEnabled: scrollingCaptureEnabled,
-                                       loupeEnabled: loupeEnabled)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .allowsHitTesting(true)
+            if screenCaptureOptions.omitsCaptureGuide {
+                EmptyView()
+            } else {
+                UnifiedCaptureGuideContent(strings: strings,
+                                           isFrozen: isFrozen,
+                                           options: screenCaptureOptions,
+                                           offersScrollingCapture: offersScrollingCapture,
+                                           scrollingCaptureEnabled: scrollingCaptureEnabled,
+                                           loupeEnabled: loupeEnabled,
+                                           onToggleLoupe: onToggleLoupe)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .allowsHitTesting(true)
+            }
         } else {
             standardGuide
         }
@@ -2109,10 +1959,11 @@ private struct UnifiedCaptureGuideContent: View {
     @ObservedObject var options: ScreenCaptureSelectionOptions
     @ObservedObject private var l10n = L10n.shared
     let offersScrollingCapture: Bool
-    let offersRepeatLastRegion: Bool
     let scrollingCaptureEnabled: Bool
     let loupeEnabled: Bool
+    let onToggleLoupe: () -> Void
     @State private var hoveredTool: ScreenCaptureTool?
+    @State private var loupeHovered = false
 
     var body: some View {
         VStack(spacing: 8) {
@@ -2139,24 +1990,10 @@ private struct UnifiedCaptureGuideContent: View {
                 .lineLimit(2)
                 .minimumScaleFactor(0.8)
                 .help(options.selectedTool == .text ? l10n.s.ocrCaption : subtitle)
-            if options.availableTools.count > 1 {
-                CaptureKeyHint(key: options.availableTools.map(\.shortcutKey).joined(separator: " "), icon: "keyboard")
-            }
             if options.selectedTool != .color {
-                if !scrollingCaptureEnabled || options.selectedTool == .scrolling {
-                    CaptureKeyHint(key: "↩", icon: "rectangle.inset.filled")
-                }
-                if offersScrollingCapture {
-                    CaptureKeyHint(key: scrollingCaptureEnabled ? "S on" : "S",
-                                   icon: "rectangle.stack")
-                }
-                CaptureKeyHint(key: loupeEnabled ? "Z on" : "Z",
-                               icon: "plus.magnifyingglass")
+                loupeToggle
                 if loupeEnabled {
                     CaptureKeyHint(key: "C", icon: "doc.on.doc")
-                }
-                if offersRepeatLastRegion {
-                    CaptureKeyHint(key: "R", icon: "rectangle.dashed")
                 }
             }
         }
@@ -2169,6 +2006,33 @@ private struct UnifiedCaptureGuideContent: View {
                 .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
         }
         .shadow(color: .black.opacity(0.16), radius: 10, y: 4)
+    }
+
+    /// 放大镜是选区内的视图开关，做成胶囊里的可点操作，鼠标用户不必记 Z；
+    /// 开启态用强调色填充，和纯提示的 C 胶囊区分开。
+    private var loupeToggle: some View {
+        Button(action: onToggleLoupe) {
+            HStack(spacing: 5) {
+                Image(systemName: "plus.magnifyingglass")
+                    .font(.system(size: 10, weight: .semibold))
+                Text(loupeEnabled ? "Z on" : "Z")
+                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+            }
+            .foregroundStyle(loupeEnabled ? Color.white : Color.secondary)
+            .padding(.horizontal, 8)
+            .frame(height: 26)
+            .background(loupeEnabled ? Color.accentColor
+                        : Color.primary.opacity(loupeHovered ? 0.14 : 0.06),
+                        in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.12)) { loupeHovered = hovering }
+        }
+        .help(strings.hintLoupe)
+        .accessibilityLabel(strings.hintLoupe)
+        .accessibilityAddTraits(loupeEnabled ? .isSelected : [])
     }
 
     private var escapeHint: some View {
@@ -2263,7 +2127,7 @@ private struct UnifiedCaptureGuideContent: View {
         case .screenshot:
             if scrollingCaptureEnabled { return strings.scrollingCaptureSelectionHint }
             let base = isFrozen ? strings.frozenSelectionHint : strings.hintDrag + "  ·  " + strings.hintClick
-            guard offersScrollingCapture else { return base }
+            guard offersScrollingCapture, options.showsCaptureMenu else { return base }
             return base + "  ·  " + strings.scrollingCaptureHintOff
         case .scrolling:
             return strings.scrollingCaptureSelectionHint + "  ·  " + strings.hintClick

@@ -81,6 +81,9 @@ enum EditorSelfTest {
         log("── NextCap self-test ──")
         log("二进制：\(SelfTestSupport.binaryStamp())")
         testFitMath()
+        testCaptureEntry()
+        testRepeatLastRegion()
+        testEyedropperColor()
         testResultCardPlacement()
         testInlineLayout()
         testInlineKeysAndExport()
@@ -92,6 +95,93 @@ enum EditorSelfTest {
     }
 
     // MARK: - Fix
+
+    /// 菜单栏的「立即截取 / 滚动截图 / 录屏」已经选定了工具，会话里再弹模式选择就是让人重选；
+    /// 只有快捷键入口按各自偏好决定是否先弹选择条。
+    private static func testCaptureEntry() {
+        let suiteName = "NextCapSelfTest.captureEntry"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            check("E0 自测偏好域可用", false)
+            return
+        }
+        defaults.removePersistentDomain(forName: suiteName)
+        for tool in ScreenCaptureTool.allCases {
+            check("E1 \(tool) 菜单入口不弹模式选择",
+                  !tool.showsCaptureMenu(fromShortcut: false, defaults: defaults))
+            check("E2 \(tool) 快捷键入口默认弹模式选择",
+                  tool.showsCaptureMenu(fromShortcut: true, defaults: defaults))
+        }
+        defaults.set(false, forKey: ScreenCaptureTool.screenshot.showCaptureMenuOnShortcutKey)
+        check("E3 快捷键关闭偏好后直接进入对应工具",
+              !ScreenCaptureTool.screenshot.showsCaptureMenu(fromShortcut: true, defaults: defaults))
+
+        let menulessShot = ScreenCaptureSelectionOptions(
+            availableTools: [.screenshot, .scrolling],
+            selectedTool: .screenshot,
+            showsCaptureMenu: false)
+        check("Q3 立即截图不显示引导 HUD", menulessShot.omitsCaptureGuide)
+        let chooserShot = ScreenCaptureSelectionOptions(
+            availableTools: [.screenshot, .scrolling],
+            selectedTool: .screenshot,
+            showsCaptureMenu: true)
+        check("Q3b 快捷键选择条仍显示引导", !chooserShot.omitsCaptureGuide)
+        let menulessScroll = ScreenCaptureSelectionOptions(
+            availableTools: [.scrolling],
+            selectedTool: .scrolling,
+            showsCaptureMenu: false)
+        check("Q3c 滚动截图保留引导", !menulessScroll.omitsCaptureGuide)
+
+        defaults.removePersistentDomain(forName: suiteName)
+    }
+
+    /// 菜单「重复上次选区」一步出图沿用存下的视图矩形：经像素裁切再回到
+    /// Cocoa 锚点后必须还是同一块区域，否则每按一次都会漂一点。
+    private static func testRepeatLastRegion() {
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let scale: CGFloat = 2
+        let storedViewRect = CGRect(x: 120, y: 80, width: 640, height: 400)
+        let pixel = ScreenshotSupport.imagePixelRect(
+            fromView: storedViewRect,
+            viewSize: screen.size,
+            imageSize: CGSize(width: screen.width * scale, height: screen.height * scale))
+        let backInView = CGRect(x: pixel.minX / scale, y: pixel.minY / scale,
+                                width: pixel.width / scale, height: pixel.height / scale)
+        let anchor = ScreenshotSupport.cocoaRect(fromFlippedView: backInView,
+                                                 screenFrame: screen)
+        check("Q1 重复选区回到同一区域",
+              anchor == CGRect(x: 120, y: 420, width: 640, height: 400))
+    }
+
+    /// The eyedropper's color type, its stored format and the renderer's
+    /// per-annotation color, which the canvas and the export share.
+    private static func testEyedropperColor() {
+        let picked = ScreenshotSupport.RGB(hex: "#34A853")
+        check("Q2a HEX 解析与回转一致",
+              picked?.hexString == "#34A853"
+              && abs((picked?.red ?? 0) - 52.0 / 255) < 0.001
+              && abs((picked?.green ?? 0) - 168.0 / 255) < 0.001
+              && abs((picked?.blue ?? 0) - 83.0 / 255) < 0.001)
+        check("Q2b 非法 HEX 不解析",
+              ScreenshotSupport.RGB(hex: nil) == nil
+              && ScreenshotSupport.RGB(hex: "") == nil
+              && ScreenshotSupport.RGB(hex: "#12") == nil)
+        check("Q2f RGB 复制为 CSS 形式",
+              ScreenshotSupport.RGB(hex: "#34A853")?.cssText == "rgb(52, 168, 83)")
+
+        let custom = ScreenshotSupport.RGB(red: 0.2, green: 0.4, blue: 0.6)
+        let mark = ScreenshotSupport.Annotation(tool: .rect, color: .red, customColor: custom)
+        check("Q2c 自定义色覆盖预设色", mark.effectiveColor == custom)
+        let presetOnly = ScreenshotSupport.Annotation(tool: .rect, color: .red)
+        check("Q2d 无自定义色时用预设色",
+              presetOnly.effectiveColor == ScreenshotSupport.RGB(presetOnly.color.components))
+
+        let srgb = ScreenshotRenderer.nsColor(for: mark).usingColorSpace(.sRGB)
+        check("Q2e 渲染取到自定义色",
+              srgb != nil
+              && abs(Double(srgb?.redComponent ?? 0) - 0.2) < 0.01
+              && abs(Double(srgb?.greenComponent ?? 0) - 0.4) < 0.01
+              && abs(Double(srgb?.blueComponent ?? 0) - 0.6) < 0.01)
+    }
 
     /// The arithmetic that decides what the first pill holds.
     private static func testFitMath() {

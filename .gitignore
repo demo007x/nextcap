@@ -1,5 +1,6 @@
 # SwiftPM 构建产物与符号链接
 .build/
+.trae/
 # 自测与演示的产物（写进进程工作目录）
 selftest_results.log
 selftest_stdout.log

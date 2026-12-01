@@ -13,10 +13,8 @@ final class ScreenCaptureSelectionOptions: ObservableObject {
     var hasFocusedControl = false
     var onPresentationReady: (() -> Void)?
     var onSelectionProgressChange: ((Bool) -> Void)?
-    var onCaptureControlsSurfaceChange: ((CGRect, CGFloat) -> Void)?
     let recorderAudio = RecorderSelectionAudioOptions()
     @Published private(set) var selectedTool: ScreenCaptureTool
-    @Published var offersRepeatLastRegion = false
     var onSelectionChange: (() -> Void)?
 
     init(availableTools: [ScreenCaptureTool], selectedTool: ScreenCaptureTool,
@@ -33,6 +31,10 @@ final class ScreenCaptureSelectionOptions: ObservableObject {
         selectedTool = tool
         onSelectionChange?()
     }
+
+    /// A plain screenshot entered from a menu already has its tool and needs
+    /// no guidance: the pointer is the tool, and a drag or click captures.
+    var omitsCaptureGuide: Bool { !showsCaptureMenu && selectedTool == .screenshot }
 }
 
 /// One selection surface for every capture tool. Each tool has its own
@@ -110,10 +112,16 @@ final class ScreenCaptureService: ObservableObject {
         cancelSelection()
     }
 
-    /// Opens the same chooser from every feature surface. A feature-specific
-    /// button merely picks the initial mode; the person can switch before
-    /// selecting anything.
-    func capture(initial preferred: ScreenCaptureTool? = nil, fromShortcut: Bool = false) {
+    /// Opens the same chooser from every feature surface. A menu item or a
+    /// feature button fixes the tool; only a shortcut entry may show the
+    /// chooser first and let the person pick another one.
+    ///
+    /// `repeatLastRegion` repeats the stored region in one step: the frozen
+    /// display is cropped to that rectangle and handed to the in-place editor,
+    /// so the pill toolbar is there to annotate immediately.
+    func capture(initial preferred: ScreenCaptureTool? = nil,
+                 fromShortcut: Bool = false,
+                 repeatLastRegion: Bool = false) {
         if preferred == .scrolling, ScreenshotService.shared.finishScrollingCaptureIfActive() { return }
         // A take in flight keeps the screen to itself; the recording hotkey
         // and menu press become its stop control.
@@ -143,7 +151,9 @@ final class ScreenCaptureService: ObservableObject {
                 UserDefaults.standard.integer(forKey: DefaultsKey.screenshotDelay))
             : 0
         performAfterDelay(delay, tools: tools) { [weak self] in
-            self?.beginSelection(tools: tools, selected: selected, showsCaptureMenu: showsCaptureMenu)
+            self?.beginSelection(tools: tools, selected: selected,
+                                 showsCaptureMenu: showsCaptureMenu,
+                                 repeatLastRegion: repeatLastRegion)
         }
     }
 
@@ -177,17 +187,18 @@ final class ScreenCaptureService: ObservableObject {
     }
 
     private func beginSelection(tools: [ScreenCaptureTool], selected: ScreenCaptureTool,
-                               showsCaptureMenu: Bool) {
+                               showsCaptureMenu: Bool, repeatLastRegion: Bool) {
         guard selection == nil, !ScreenshotSelectionController.isSessionOnScreen else { return }
         let options = ScreenCaptureSelectionOptions(availableTools: tools,
                                                     selectedTool: selected,
                                                     showsCaptureMenu: showsCaptureMenu,
                                                     controlsInNotch: NotchSupport.routesCaptureControls() && NotchService.shared.acceptsSystemFeedback)
         self.options = options
-        startSelection(options: options)
+        startSelection(options: options, repeatLastRegion: repeatLastRegion)
     }
 
-    private func startSelection(options: ScreenCaptureSelectionOptions) {
+    private func startSelection(options: ScreenCaptureSelectionOptions,
+                                repeatLastRegion: Bool) {
         guard selection == nil, !ScreenshotSelectionController.isSessionOnScreen,
               self.options === options else { return }
         let defaults = UserDefaults.standard
@@ -222,9 +233,9 @@ final class ScreenCaptureService: ObservableObject {
                 : FeatureStrings.screenshot(L10n.shared.language).screenCaptureTitle,
             mode: policy.usesGeometry ? .geometry : .image,
             supportsScrollingCapture: options.availableTools.contains(.screenshot),
+            repeatLastRegion: repeatLastRegion,
             screenCaptureOptions: options)
         if options.controlsInNotch {
-            connectCaptureControlsSurface(options, controller: controller)
             options.onPresentationReady = { [weak self, weak options] in
                 guard let self, let options, self.options === options else { return }
                 NotchService.shared.presentCaptureControls(options) { [weak self] in self?.cancelSelection() }
@@ -236,22 +247,10 @@ final class ScreenCaptureService: ObservableObject {
                   self.selection === controller else { return }
             NotchService.shared.endCaptureControls()
             options.onPresentationReady = nil
-            options.onCaptureControlsSurfaceChange = nil
             self.selection = nil
             self.options = nil
             self.route(outcome, selected: options.selectedTool,
                        recorderAudio: options.recorderAudio)
-        }
-    }
-
-    private func connectCaptureControlsSurface(_ options: ScreenCaptureSelectionOptions,
-                                               controller: ScreenshotSelectionController) {
-        options.onCaptureControlsSurfaceChange = { [weak self, weak options, weak controller] screenFrame, surfaceHeight in
-            guard let self, let options, let controller,
-                  self.options === options, self.selection === controller else { return }
-            controller.placeFullScreenControlBelowNotch(
-                screenFrame: screenFrame,
-                surfaceHeight: surfaceHeight)
         }
     }
 
@@ -321,7 +320,6 @@ final class ScreenCaptureService: ObservableObject {
     private func cancelSelection() {
         NotchService.shared.endCaptureControls()
         options?.onPresentationReady = nil
-        options?.onCaptureControlsSurfaceChange = nil
         cancelCountdownIfActive()
         selection?.cancel()
         selection = nil
