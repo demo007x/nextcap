@@ -513,6 +513,20 @@ enum EditorSelfTest {
                     == ScreenshotRenderer.pngData(from: base, scale: model.scale))
         }
 
+        // P1: zooming makes the canvas larger than its viewport, and a pan
+        // moves the clip view; the select-tool drag calls the same path.
+        model.zoomOverride = 2
+        wait(0.4)
+        if let scroll = editor.canvasScroll.scrollView {
+            let before = scroll.contentView.bounds.origin
+            editor.canvasScroll.scroll(by: CGSize(width: 40, height: 40))
+            check("P1 缩放后画布可平移",
+                  scroll.contentView.bounds.origin != before)
+            model.zoomOverride = nil
+        } else {
+            check("P1 画布滚动视图存在", false)
+        }
+
         // L4: number keys pick tools, overflow ones included.
         let order = ScreenshotSupport.Tool.ordered(from: ScreenshotSupport.Tool.defaultOrderStorage)
         // Slots 1, 5 and 9; the last is one only the number keys reach while
@@ -542,6 +556,9 @@ enum EditorSelfTest {
         // Esc steps out of what is in hand first, then discards outright.
         drawArrow(model, index: 0)
         model.tool = .select
+        check("Q4 选中工具在空白处拖动画布、在标记上仍做选择",
+              !model.hasSelectionTarget(at: CGPoint(x: 4, y: 4))
+              && model.hasSelectionTarget(at: CGPoint(x: 105, y: 85)))
         model.selectedID = model.annotations.first?.id
         check("L1a 有选中时 Esc 先取消选中，窗口保留",
               editor.handleKey(makeKeyEvent(keyCode: kVK_Escape, characters: "\u{1B}"))

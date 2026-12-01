@@ -41,6 +41,7 @@ struct ScreenshotEditorView: View {
     @State private var railColumnHeight = CGFloat.infinity
     @State private var footerHeight = ScreenshotSupport.editorWrappedFooterHeight
     @State private var toolOptionsShown = false
+    @State private var zoomPopoverShown = false
     @State private var colorCopyFlash = false
     @State private var shareAnchor = ShelfSharePickerAnchor.Anchor()
     @AppStorage(DefaultsKey.screenshotToolOrder) private var toolOrderRaw =
@@ -162,53 +163,43 @@ struct ScreenshotEditorView: View {
                             radius: ScreenshotSupport.CaptureRegionChrome.glowRadius)
                     .allowsHitTesting(false)
             )
-            // Only a result card can be larger than its frame, so only it
-            // needs zoom within reach; the plain in-place editor shows the
-            // capture exactly as taken.
-            .overlay(alignment: .bottomTrailing) {
-                if inlineDetached {
-                    canvasZoomChip
-                        .padding(12)
-                }
-            }
+            // Zoom lives in the select tool's second level, outside the
+            // capture: a chip pinned to the corner covered the pixels the
+            // user was inspecting, which a long card shows plenty of.
             .inlineProbe { controller.inlineLayoutProbe.canvas = $0 }
     }
 
-    /// The result card's zoom control, in the corner the eye reaches last:
-    /// step out/in, the live percentage, and fit (⌘0).
-    private var canvasZoomChip: some View {
-        HStack(spacing: 3) {
-            canvasZoomStep("minus", points: -5)
-            Slider(value: zoomSliderBinding, in: zoomSliderPercentRange)
-                .controlSize(.mini)
-                .frame(width: 86)
+    /// The long card's zoom, opened from the percentage in the select tool's
+    /// row so nothing floats over the capture. Steps, slider and fit share
+    /// the geometry the floating chip used.
+    private var zoomPopoverContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
             Text(zoomPercentLabel)
-                .font(.system(size: 10.5, weight: .medium).monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 36)
-                .lineLimit(1)
-                .fixedSize()
-            canvasZoomStep("plus", points: 5)
-            Rectangle()
-                .fill(InlineToolbarStyle.hairline)
-                .frame(width: 1, height: 13)
-            zoomButton(active: model.zoomOverride == nil, help: "⌘0") {
-                Image(systemName: "arrow.up.left.and.arrow.down.right")
-                    .font(.system(size: 10, weight: .semibold))
-            } action: {
-                model.zoomOverride = nil
+                .font(.system(size: 15, weight: .semibold).monospacedDigit())
+            HStack(spacing: 6) {
+                canvasZoomStep("minus", points: -5)
+                Slider(value: zoomSliderBinding, in: zoomSliderPercentRange)
+                    .controlSize(.small)
+                    .frame(width: 168)
+                canvasZoomStep("plus", points: 5)
+            }
+            HStack(spacing: 8) {
+                zoomButton(active: model.zoomOverride == nil, help: "⌘0") {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 10, weight: .semibold))
+                } action: {
+                    model.zoomOverride = nil
+                }
+                zoomButton(active: isActualZoom, help: "⌘1") {
+                    Text("1:1")
+                        .font(.system(size: 10.5, weight: .medium))
+                } action: {
+                    model.zoomOverride = 1 / model.scale
+                }
             }
         }
-        .padding(4)
-        .environment(\.colorScheme, .light)
-        .background(.regularMaterial,
-                    in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-        )
-        .shadow(color: .black.opacity(0.18), radius: 10, y: 3)
-        .screenshotSafeHelp("⌃ scroll · ⌘+ ⌘− · ⌘0")
+        .padding(12)
+        .frame(width: 248, alignment: .leading)
     }
 
     /// The card's zoom slider reads and writes the same percentage as the
@@ -618,8 +609,8 @@ struct ScreenshotEditorView: View {
 
     /// What the second level holds, in order.
     private enum InlineChipKind {
-        case history, arrowStyle, sticker, blurStyle, blurTextOnly, blurLevel, spotlightDim,
-             colors, strokes, textSize, layers, shadow, crop, canvasFill, actions
+        case history, zoomReset, arrowStyle, sticker, blurStyle, blurTextOnly, blurLevel,
+             spotlightDim, colors, strokes, textSize, layers, shadow, crop, canvasFill, actions
     }
 
     /// One list builds the chips and tells the self-test how many to expect.
@@ -627,6 +618,9 @@ struct ScreenshotEditorView: View {
     /// canvas and in the export alike, so there would be nothing to set.
     private var inlineChipKinds: [InlineChipKind] {
         var kinds: [InlineChipKind] = [.history]
+        // The select tool's second level is the viewport's: zooming (⌃ scroll)
+        // needs a visible way back to actual size.
+        if model.tool == .select { kinds.append(.zoomReset) }
         if model.tool == .crop, model.cropDraft != nil {
             kinds.append(.crop)
         } else if model.tool == .expandCanvas {
@@ -700,6 +694,11 @@ struct ScreenshotEditorView: View {
                 inlineHistoryButton(backward: true)
                 inlineHistoryButton(backward: false)
             }
+        case .zoomReset:
+            HStack(spacing: 2) {
+                inlineZoomResetButton
+                inlineZoomMenuButton
+            }
         case .arrowStyle:
             arrowStyleMenu(horizontalPadding: 0)
         case .sticker:
@@ -764,6 +763,41 @@ struct ScreenshotEditorView: View {
         .opacity(enabled ? 1 : 0.35)
         .screenshotSafeHelp(backward ? "⌘Z" : "⇧⌘Z")
         .accessibilityLabel(backward ? "⌘Z" : "⇧⌘Z")
+    }
+
+    /// Actual size (one image pixel per point), matching ⌘1, and the live
+    /// percentage that opens the zoom panel. Both sit in the select tool's
+    /// second level, off the capture, where nothing can cover the pixels.
+    private var inlineZoomResetButton: some View {
+        Button {
+            model.zoomOverride = 1 / model.scale
+        } label: {
+            Image(systemName: "1.magnifyingglass")
+                .font(.system(size: 12, weight: .medium))
+                .frame(width: 26, height: InlineToolbarStyle.chipHeight)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(InlineIconButtonStyle())
+        .screenshotSafeHelp("100% · ⌘1")
+        .accessibilityLabel("100%")
+    }
+
+    private var inlineZoomMenuButton: some View {
+        Button {
+            zoomPopoverShown.toggle()
+        } label: {
+            Text(zoomPercentLabel)
+                .font(.system(size: 11, weight: .medium).monospacedDigit())
+                .foregroundStyle(Color.primary.opacity(0.85))
+                .frame(width: 40, height: InlineToolbarStyle.chipHeight)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(InlineIconButtonStyle())
+        .popover(isPresented: $zoomPopoverShown) {
+            zoomPopoverContent
+        }
+        .screenshotSafeHelp("⌃ scroll · ⌘+ ⌘− · ⌘0")
+        .accessibilityLabel(zoomPercentLabel)
     }
 
     /// Save, pin and share: the actions that need no room on the first pill.
@@ -1009,7 +1043,7 @@ struct ScreenshotEditorView: View {
                 }
             }
         }
-        .gesture(canvasGesture(zoom: zoom, available: available))
+        .gesture(canvasGesture(zoom: zoom, available: available, canvasSize: canvasSize))
         .onContinuousHover { phase in
             switch phase {
             case .active(let location):
@@ -1017,7 +1051,8 @@ struct ScreenshotEditorView: View {
                     model.colorHoverPoint = imagePoint(from: location, zoom: zoom)
                     NSCursor.crosshair.set()
                 } else {
-                    updateHoverCursor(at: imagePoint(from: location, zoom: zoom))
+                    updateHoverCursor(at: imagePoint(from: location, zoom: zoom),
+                                      pannable: isPannable(canvas: canvasSize, available: available))
                 }
             case .ended:
                 if model.isPickingColor {
@@ -1192,7 +1227,7 @@ struct ScreenshotEditorView: View {
 
     // MARK: - Gestures
 
-    private func canvasGesture(zoom: CGFloat, available: CGSize) -> some Gesture {
+    private func canvasGesture(zoom: CGFloat, available: CGSize, canvasSize: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
                 if model.isPickingColor {
@@ -1202,16 +1237,36 @@ struct ScreenshotEditorView: View {
                 // Space turns the drag into a pan of the viewport: the canvas
                 // slides under the pointer instead of a mark following it.
                 if pan.inFlight {
-                    let delta = CGSize(width: pan.lastTranslation.width - value.translation.width,
-                                       height: pan.lastTranslation.height - value.translation.height)
-                    pan.lastTranslation = value.translation
+                    // Screen points, not the gesture's own translation: the
+                    // canvas moves under the pointer while panning, so a
+                    // canvas-space delta feeds back into the scroll and made
+                    // the image flash. Screen points stay put.
+                    let current = NSEvent.mouseLocation
+                    let delta = CGSize(width: pan.lastScreenPoint.x - current.x,
+                                       height: current.y - pan.lastScreenPoint.y)
+                    pan.lastScreenPoint = current
                     controller.canvasScroll.scroll(by: delta)
                     return
                 }
                 if !dragInFlight, Self.spaceIsHeld {
                     pan.inFlight = true
-                    pan.lastTranslation = value.translation
+                    pan.lastScreenPoint = NSEvent.mouseLocation
                     NSCursor.closedHand.set()
+                    return
+                }
+                // The select tool doubles as the hand once zoom pushes the
+                // canvas past its viewport: a drag panning there must not be
+                // vetoed by text under the pointer. It waits a few points so
+                // a plain click still clears the selection.
+                let startPoint = imagePoint(from: value.startLocation, zoom: zoom)
+                if !dragInFlight,
+                   startsPan(at: startPoint, canvasSize: canvasSize, available: available) {
+                    if hypot(value.translation.width, value.translation.height) >= 3 {
+                        commitEditingTextIfNeeded()
+                        pan.inFlight = true
+                        pan.lastScreenPoint = NSEvent.mouseLocation
+                        NSCursor.closedHand.set()
+                    }
                     return
                 }
                 let point = imagePoint(from: value.location, zoom: zoom)
@@ -1240,6 +1295,15 @@ struct ScreenshotEditorView: View {
                     NSCursor.arrow.set()
                     return
                 }
+                let startPoint = imagePoint(from: value.startLocation, zoom: zoom)
+                if !dragInFlight,
+                   startsPan(at: startPoint, canvasSize: canvasSize, available: available) {
+                    // A click on empty canvas still clears the selection.
+                    commitEditingTextIfNeeded()
+                    model.beginDrag(at: startPoint)
+                    model.endDrag(at: imagePoint(from: value.location, zoom: zoom), isTap: true)
+                    return
+                }
                 defer { expansionDragZoom = nil }
                 dragInFlight = false
                 dragCanvasArea = nil
@@ -1266,7 +1330,27 @@ struct ScreenshotEditorView: View {
         return CGPoint(x: viewPoint.x / zoom - pad, y: viewPoint.y / zoom - pad)
     }
 
-    private func updateHoverCursor(at point: CGPoint) {
+    /// Once zoom makes the canvas larger than its viewport, the select tool's
+    /// drag belongs to the viewport. At fit there is nothing to pan, so text
+    /// selection keeps the drag instead.
+    private func startsPan(at start: CGPoint, canvasSize: CGSize, available: CGSize) -> Bool {
+        guard model.tool == .select else { return false }
+        if isPannable(canvas: canvasSize, available: available) {
+            // ⌥ keeps range selection of recognized text reachable while the
+            // zoomed canvas gives the plain drag to panning.
+            if NSEvent.modifierFlags.contains(.option), model.wordIndex(at: start) != nil {
+                return false
+            }
+            return !model.hasMark(at: start)
+        }
+        return !model.hasSelectionTarget(at: start)
+    }
+
+    private func isPannable(canvas: CGSize, available: CGSize) -> Bool {
+        canvas.width > available.width + 0.5 || canvas.height > available.height + 0.5
+    }
+
+    private func updateHoverCursor(at point: CGPoint, pannable: Bool) {
         // The same rule a press follows: a spotlight region offers only its
         // handles and edge while its tool is active, and expanding the canvas
         // never moves a mark.
@@ -1275,11 +1359,20 @@ struct ScreenshotEditorView: View {
             NSCursor.openHand.set()
         } else if model.tool != .select {
             NSCursor.crosshair.set()
+        } else if model.hasMark(at: point) {
+            NSCursor.arrow.set()
+        } else if pannable, NSEvent.modifierFlags.contains(.option),
+                  model.wordIndex(at: point) != nil {
+            NSCursor.iBeam.set()
+        } else if pannable {
+            // A drag moves the zoomed viewport even over text.
+            NSCursor.openHand.set()
         } else if model.wordIndex(at: point) != nil {
             // Recognized text under the cursor reads as text.
             NSCursor.iBeam.set()
         } else {
-            NSCursor.arrow.set()
+            // Empty canvas drags the viewport with the select tool.
+            NSCursor.openHand.set()
         }
     }
 
@@ -2887,5 +2980,6 @@ private struct InlineHoverName: ViewModifier {
 /// it must not invalidate the editor's body on every drag event.
 private final class CanvasPanState {
     var inFlight = false
-    var lastTranslation: CGSize = .zero
+    /// Last pointer position in screen points, where a pan's delta is read.
+    var lastScreenPoint = CGPoint.zero
 }

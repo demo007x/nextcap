@@ -487,6 +487,19 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         textWords.firstIndex { $0.rect.insetBy(dx: -2 * scale, dy: -2 * scale).contains(point) }
     }
 
+    /// Whether a select-tool drag starting here would act on a mark or
+    /// recognized text. Empty canvas has nothing to select, so the editor
+    /// pans there instead of swallowing the drag.
+    func hasSelectionTarget(at point: CGPoint) -> Bool {
+        hasMark(at: point) || wordIndex(at: point) != nil
+    }
+
+    /// Whether a mark sits under the point. Text is not a mark: it must not
+    /// veto panning once the canvas is zoomed past its viewport.
+    func hasMark(at point: CGPoint) -> Bool {
+        selectedAnnotationOwns(point) || hitTest(point) != nil
+    }
+
     /// Word-level recognition of the base capture, off the main thread; the
     /// boxes land in image pixels with their line index.
     func recognizeText() {
