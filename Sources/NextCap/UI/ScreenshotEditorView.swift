@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 /// and a shared renderer for the canvas and exported image.
 struct ScreenshotEditorView: View {
     @ObservedObject var model: ScreenshotEditorModel
-    let controller: ScreenshotEditorController
+    @ObservedObject var controller: ScreenshotEditorController
     /// Set when the editor is pinned over the captured region: the canvas
     /// then fills exactly that rectangle and a compact tool strip floats
     /// beside it instead of the full window chrome.
@@ -153,6 +153,10 @@ struct ScreenshotEditorView: View {
     private func inlineCanvas(width: CGFloat, height: CGFloat) -> some View {
         canvasArea
             .frame(width: width, height: height)
+            // 拖动边框时窗口跟着指针走，旧裁切图若还留在窗口里，会和遮罩新
+            // 洞口透出的冻结帧叠成两层（虚影）。藏起画布后洞内只剩那一张
+            // 冻结帧，选区的洞走看到的就是洞下真实像素。
+            .opacity(controller.isMovingInlineRegion ? 0 : 1)
             .overlay(
                 RoundedRectangle(cornerRadius: ScreenshotSupport.CaptureRegionChrome.cornerRadius,
                                  style: .continuous)
@@ -164,6 +168,12 @@ struct ScreenshotEditorView: View {
             )
             // Zoom rides flat in the second-level row, outside the capture:
             // a chip pinned to the corner covered the pixels being inspected.
+            .overlay {
+                if !inlineDetached {
+                    RegionMoveBorder(controller: controller)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
             .inlineProbe { controller.inlineLayoutProbe.canvas = $0 }
     }
 
@@ -2949,4 +2959,88 @@ private final class CanvasPanState {
     var inFlight = false
     /// Last pointer position in screen points, where a pan's delta is read.
     var lastScreenPoint = CGPoint.zero
+}
+
+/// The capture's own rim: dragging it slides the whole frame over the frozen
+/// screen. Tracked in AppKit rather than a SwiftUI gesture, because the
+/// window follows the pointer — a gesture measured in the window's space
+/// has its translation eaten by the movement it causes, which read as a
+/// reversed, unresponsive drag. Screen coordinates never move with us.
+private struct RegionMoveBorder: NSViewRepresentable {
+    let controller: ScreenshotEditorController
+
+    func makeNSView(context: Context) -> RegionMoveBorderView {
+        let view = RegionMoveBorderView()
+        view.controller = controller
+        return view
+    }
+
+    func updateNSView(_ view: RegionMoveBorderView, context: Context) {
+        view.controller = controller
+    }
+}
+
+/// Only the rim takes clicks; everything inside falls through to the canvas
+/// underneath, so drawing and panning keep every pixel away from the edge.
+private final class RegionMoveBorderView: NSView {
+    weak var controller: ScreenshotEditorController?
+    /// Hit width of the rim in points.
+    static let rimWidth: CGFloat = 8
+    private var dragStart: CGPoint?
+
+    override var isOpaque: Bool { false }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        guard hit === self else { return hit }
+        return rimContains(convert(point, from: superview)) ? self : nil
+    }
+
+    override func resetCursorRects() {
+        let width = Self.rimWidth
+        addCursorRect(CGRect(x: 0, y: 0, width: bounds.width, height: width),
+                      cursor: .openHand)
+        addCursorRect(CGRect(x: 0, y: bounds.height - width,
+                             width: bounds.width, height: width),
+                      cursor: .openHand)
+        addCursorRect(CGRect(x: 0, y: 0, width: width, height: bounds.height),
+                      cursor: .openHand)
+        addCursorRect(CGRect(x: bounds.width - width, y: 0,
+                             width: width, height: bounds.height),
+                      cursor: .openHand)
+    }
+
+    override func layout() {
+        super.layout()
+        window?.invalidateCursorRects(for: self)
+    }
+
+    private func rimContains(_ point: CGPoint) -> Bool {
+        guard bounds.contains(point) else { return false }
+        let width = Self.rimWidth
+        return point.x <= width || point.y <= width
+            || point.x >= bounds.width - width || point.y >= bounds.height - width
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let controller else { return }
+        dragStart = NSEvent.mouseLocation
+        controller.beginInlineRegionMove()
+        NSCursor.closedHand.set()
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let controller, let start = dragStart else { return }
+        let now = NSEvent.mouseLocation
+        controller.moveInlineRegion(by: CGSize(width: now.x - start.x,
+                                               height: now.y - start.y))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let controller else { return }
+        dragStart = nil
+        controller.endInlineRegionMove()
+        let local = convert(event.locationInWindow, from: nil)
+        (rimContains(local) ? NSCursor.openHand : NSCursor.arrow).set()
+    }
 }

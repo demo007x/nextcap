@@ -1492,6 +1492,40 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         recognizeQRCodes()
     }
 
+    /// A selection whose frame slid over the frozen screen: the pixels under
+    /// the new frame become the capture. Marks ride along by the same offset
+    /// so they stay on the content they were drawn over; history and
+    /// recognition belong to the old frame and start over.
+    func adoptMovedRegion(_ image: CGImage, annotationShift: CGSize) {
+        baseImage = image
+        pixelated = [:]
+        softBlurred = [:]
+        annotations = annotations.map { annotation in
+            var moved = annotation
+            moved.rect = annotation.rect.offsetBy(dx: annotationShift.width,
+                                                  dy: annotationShift.height)
+            moved.points = annotation.points.map {
+                CGPoint(x: $0.x + annotationShift.width, y: $0.y + annotationShift.height)
+            }
+            return moved
+        }
+        undoStack.removeAll()
+        redoStack.removeAll()
+        selectedID = nil
+        editingTextID = nil
+        clearTextSelection()
+        textWords = []
+        textRuns = nil
+        carriedRuns.removeAll()
+        qrReading = nil
+        cropDraft = nil
+        cropLoupePoint = nil
+        expansionDraft = nil
+        cleanImage = image
+        cleanAnnotations = annotations.map(ScreenshotSupport.SavedAnnotation.init)
+        isDirty = false
+    }
+
     // MARK: - Output
 
     func exportImage(withBackdrop: Bool = true) -> ScreenshotRenderer.Export? {
@@ -1563,7 +1597,7 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
 
 /// Hosts one editor window per capture and owns everything with a side
 /// effect: clipboard, files, pins, text recognition and the close-confirm.
-final class ScreenshotEditorController: NSObject, NSWindowDelegate {
+final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableObject {
     let model: ScreenshotEditorModel
     let sourceFormat: MediaImageFormat
     var window: NSWindow? {
@@ -1573,6 +1607,14 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
     var onWindowChanged: (() -> Void)?
     /// Cocoa-global rect of the region the inline editor is pinned over.
     private(set) var inlineRegion: CGRect?
+    /// The region when a border drag began. Change events carry a total
+    /// translation, so measuring from here keeps rounding out of the loop.
+    private var inlineMoveStartRegion: CGRect?
+    /// True from the rim's mouse-down to its mouse-up. The canvas stops
+    /// drawing meanwhile: the window rides the pointer, and the old crop
+    /// travelling with it doubled up with the frozen still the mask's moving
+    /// hole revealed.
+    @Published private(set) var isMovingInlineRegion = false
     /// The display the pinned region sits on, for a scrolling-capture re-run.
     private(set) var inlineDisplayID: CGDirectDisplayID?
     /// The frozen display image the selection dim showed, painted under the
@@ -1841,6 +1883,101 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
                                       pixelRect: pixelRect,
                                       anchorRect: region,
                                       scale: scale)
+    }
+
+    // MARK: Moving the region
+
+    /// Dragging the selection's border slides the whole frame over the frozen
+    /// screen: the editor and the mask's hole follow together, so it reads as
+    /// the selection itself moving, not a card floating over one.
+    func beginInlineRegionMove() {
+        guard isInline else { return }
+        inlineMoveStartRegion = inlineRegion
+        isMovingInlineRegion = true
+    }
+
+    func moveInlineRegion(by translation: CGSize) {
+        guard let start = inlineMoveStartRegion, let window, let screen = inlineScreen()
+        else { return }
+        let maxX = max(screen.frame.minX, screen.frame.maxX - start.width)
+        let maxY = max(screen.frame.minY, screen.frame.maxY - start.height)
+        let moved = CGRect(x: min(max(start.minX + translation.width, screen.frame.minX), maxX),
+                           y: min(max(start.minY + translation.height, screen.frame.minY), maxY),
+                           width: start.width, height: start.height)
+        let current = inlineRegion ?? start
+        guard moved != current else { return }
+        inlineRegion = moved
+        window.setFrameOrigin(CGPoint(x: window.frame.origin.x + moved.minX - current.minX,
+                                      y: window.frame.origin.y + moved.minY - current.minY))
+        updateInlineMaskHole(moved)
+    }
+
+    /// Adopts the pixels under the new frame from the same frozen screen the
+    /// session started on. The live desktop may have moved on, so re-freezing
+    /// here would swap the content the user was looking at.
+    func endInlineRegionMove() {
+        guard isMovingInlineRegion else { return }
+        // Reset only after the new crop is in the model, so the canvas comes
+        // back in one render already showing the adopted pixels.
+        defer { isMovingInlineRegion = false }
+        guard let start = inlineMoveStartRegion else { return }
+        inlineMoveStartRegion = nil
+        guard let region = inlineRegion, region != start else { return }
+        // 事件可能被合并：松手前再对一次洞，免得最后一帧的窗口位移没有
+        // 对应的遮罩更新，松手后留下旧洞口的亮块。
+        updateInlineMaskHole(region)
+        guard let screen = inlineScreen(), let backdrop = backdropImage else { return }
+        let imageSize = CGSize(width: backdrop.width, height: backdrop.height)
+        let target = ScreenshotSupport.imagePixelRect(
+            fromView: ScreenshotSupport.flippedViewRect(fromCocoa: region,
+                                                        screenFrame: screen.frame),
+            viewSize: screen.frame.size,
+            imageSize: imageSize)
+        let origin = ScreenshotSupport.imagePixelRect(
+            fromView: ScreenshotSupport.flippedViewRect(fromCocoa: start,
+                                                        screenFrame: screen.frame),
+            viewSize: screen.frame.size,
+            imageSize: imageSize)
+        guard target.width >= 1, target.height >= 1,
+              let cropped = backdrop.cropping(to: target) else { return }
+        let image = ScreenshotSupport.independentImage(cropped) ?? cropped
+        model.adoptMovedRegion(
+            image,
+            annotationShift: CGSize(width: origin.minX - target.minX,
+                                    height: origin.minY - target.minY))
+        model.recognizeText()
+        model.recognizeQRCodes()
+    }
+
+    private func inlineScreen() -> NSScreen? {
+        if let displayID = inlineDisplayID,
+           let screen = NSScreen.screens.first(where: { $0.displayID == displayID }) {
+            return screen
+        }
+        return NSScreen.screens.first { $0.frame.intersects(inlineRegion ?? .zero) } ?? NSScreen.main
+    }
+
+    /// Same hole the mask was built with, recomputed for every display, so
+    /// the dim's cutout tracks the frame while it slides. The panel is
+    /// displayed on the spot: the editor window has already moved, and a
+    /// deferred redraw left the old cutout on screen for a frame — the frame
+    /// the user read as a shadow behind the selection.
+    private func updateInlineMaskHole(_ region: CGRect) {
+        for panel in maskPanels {
+            guard let view = panel.contentView as? InlineMaskContentView else { continue }
+            let frame = panel.frame
+            let hole: CGRect
+            if frame.intersects(region) {
+                hole = CGRect(x: region.minX - frame.minX,
+                              y: frame.height - (region.minY - frame.minY) - region.height,
+                              width: region.width, height: region.height)
+            } else {
+                hole = .zero
+            }
+            guard view.hole != hole else { continue }
+            view.setHole(hole)
+            if panel.isVisible { panel.displayIfNeeded() }
+        }
     }
 
     /// The classic floating editor window.
@@ -2421,15 +2558,50 @@ private final class InlineMaskPanel: NSPanel {
 /// horizontal midline (a region-sized undimmed block away from the region).
 private final class InlineMaskContentView: NSView {
     override var isFlipped: Bool { true }
-    let hole: CGRect
-    /// The frozen display the selection dim showed, drawn under the dim so
-    /// the hand-off from the selection panels swaps no pixels. nil dims the
-    /// live screen (displays the capture never froze).
-    let backdrop: CGImage?
+    private let dim: InlineMaskDimView
+    var hole: CGRect {
+        get { dim.hole }
+        set { dim.hole = newValue }
+    }
 
     init(hole: CGRect, backdrop: CGImage?) {
+        dim = InlineMaskDimView(hole: hole)
+        super.init(frame: .zero)
+        // 冻结帧单独垫在底层：拖动选区边框时每帧都要改洞，洞若和整张
+        // 5K 冻结图画在同一视图里，每帧都得把图重画一遍，掉帧到肉眼可见。
+        // 现在改洞只重画一条路径。
+        if let backdrop {
+            let imageView = NSImageView(frame: .zero)
+            imageView.image = NSImage(cgImage: backdrop, size: .zero)
+            imageView.imageScaling = .scaleAxesIndependently
+            imageView.autoresizingMask = [.width, .height]
+            addSubview(imageView)
+        }
+        dim.autoresizingMask = [.width, .height]
+        addSubview(dim)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    func setHole(_ rect: CGRect) {
+        dim.hole = rect
+    }
+}
+
+/// Only the dim, drawn as one even-odd path with the region cut out. The
+/// frozen still beneath it is a separate, static view.
+private final class InlineMaskDimView: NSView {
+    override var isFlipped: Bool { true }
+    var hole: CGRect {
+        didSet {
+            guard hole != oldValue else { return }
+            needsDisplay = true
+        }
+    }
+
+    init(hole: CGRect) {
         self.hole = hole
-        self.backdrop = backdrop
         super.init(frame: .zero)
     }
 
@@ -2438,24 +2610,6 @@ private final class InlineMaskContentView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        if let backdrop {
-            // 先垫冻结图（与框选期同一画面），再压暗：交接前后像素连续。
-            // 底层先涂黑，图像未铺满处不漏实时画面。
-            context.setFillColor(CGColor(gray: 0, alpha: 1))
-            context.fill(bounds)
-            // CGImage 在翻转视图里是自底向上画的，不补偿一次就会整屏上下
-            // 颠倒——框选面板里的 NSImageView 是正的，交接瞬间周边画面
-            // 随之翻转，读作松手时边缘闪一下。补偿方式与放大镜一致
-            // （见 ScreenshotSelectionController 的 loupe 绘制）。
-            context.saveGState()
-            context.translateBy(x: 0, y: bounds.height)
-            context.scaleBy(x: 1, y: -1)
-            context.draw(backdrop, in: CGRect(x: bounds.minX,
-                                              y: bounds.height - bounds.maxY,
-                                              width: bounds.width,
-                                              height: bounds.height))
-            context.restoreGState()
-        }
         let alpha = ScreenshotEditorController.inlineMaskAlpha
         let radius = ScreenshotSupport.CaptureRegionChrome.cornerRadius
         context.setFillColor(CGColor(gray: 0, alpha: alpha))

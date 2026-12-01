@@ -84,6 +84,7 @@ enum EditorSelfTest {
         testCaptureEntry()
         testRepeatLastRegion()
         testEyedropperColor()
+        testRegionMoveMapping()
         testResultCardPlacement()
         testInlineLayout()
         testInlineKeysAndExport()
@@ -150,6 +151,43 @@ enum EditorSelfTest {
                                                  screenFrame: screen)
         check("Q1 重复选区回到同一区域",
               anchor == CGRect(x: 120, y: 420, width: 640, height: 400))
+    }
+
+    /// The frame slid over the same frozen screen: the new crop is the region
+    /// under it, and marks shift by the local difference between the two crop
+    /// origins so they stay on the content they were drawn over.
+    private static func testRegionMoveMapping() {
+        let screen = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let imageSize = CGSize(width: 2000, height: 1600)
+        let old = CGRect(x: 100, y: 100, width: 200, height: 150)
+        let new = CGRect(x: 140, y: 130, width: 200, height: 150)
+        func pixelRect(_ rect: CGRect) -> CGRect {
+            ScreenshotSupport.imagePixelRect(
+                fromView: ScreenshotSupport.flippedViewRect(fromCocoa: rect, screenFrame: screen),
+                viewSize: screen.size,
+                imageSize: imageSize)
+        }
+        let oldPixels = pixelRect(old)
+        let newPixels = pixelRect(new)
+        let shift = CGSize(width: oldPixels.minX - newPixels.minX,
+                           height: oldPixels.minY - newPixels.minY)
+        check("Q5a 移动选区后裁切偏移按 2x 缩放",
+              oldPixels.minX - newPixels.minX == -80
+              && oldPixels.minY - newPixels.minY == 60)
+        // A content point inside both frames moves by the same amount the
+        // crop origins differ; that is what keeps marks on their content.
+        let sample = CGPoint(x: 150, y: 200)
+        let oldLocal = CGPoint(x: (sample.x - old.minX) * 2,
+                               y: (old.maxY - sample.y) * 2)
+        let newLocal = CGPoint(x: (sample.x - new.minX) * 2,
+                               y: (new.maxY - sample.y) * 2)
+        let contentShift = CGSize(width: newLocal.x - oldLocal.x,
+                                  height: newLocal.y - oldLocal.y)
+        check("Q5b 标注平移量与内容位移一致",
+              contentShift == shift
+              && contentShift == CGSize(width: -80, height: 60))
+        check("Q5c 移动后尺寸不变",
+              newPixels.width == oldPixels.width && newPixels.height == oldPixels.height)
     }
 
     /// The eyedropper's color type, its stored format and the renderer's
