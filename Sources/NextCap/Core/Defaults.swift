@@ -7,7 +7,7 @@ import Foundation
 
 /// Every UserDefaults key used by the app, in one place.
 enum DefaultsKey {
-    static let language = "appLanguage"                   // AppLanguage.rawValue
+    static let language = "appLanguage"                   // AppLanguage.rawValue, or "system"
     static let appearance = "appAppearance"               // AppAppearance.rawValue
     static let liquidGlassEnabled = "liquidGlassEnabled"  // Liquid Glass in windows and panels on macOS 26+
     static let notchLiquidGlassEnabled = "notchLiquidGlassEnabled" // Dynamic Island glass, independently controlled
@@ -719,6 +719,8 @@ enum DefaultsKey {
     static let orphanedCaptureShortcutMigrated = "orphanedCaptureShortcutMigrated"
     static let screenshotFullScreenShortcutEnabled = "screenshotFullScreenShortcutEnabled"
     static let screenshotFullScreenShortcut = "screenshotFullScreenShortcut"
+    static let screenshotRepeatRegionShortcutEnabled = "screenshotRepeatRegionShortcutEnabled"
+    static let screenshotRepeatRegionShortcut = "screenshotRepeatRegionShortcut"
     static let screenshotLastCaptureShortcutEnabled = "screenshotLastCaptureShortcutEnabled"
     static let screenshotLastCaptureShortcut = "screenshotLastCaptureShortcut"
     static let recentCapturesShortcutEnabled = "recentCapturesShortcutEnabled"
@@ -1033,6 +1035,7 @@ enum DefaultsKey {
 /// shortcuts off. Upstream registers the same values.
 enum Defaults {
     static let registeredDefaults: [String: Any] = [
+        DefaultsKey.appearance: AppAppearance.system.rawValue,
         DefaultsKey.colorPickerBareHex: false,
         DefaultsKey.colorPickerFormat: "hex",
         DefaultsKey.colorPickerShortcut: GlobalShortcut.colorPickerDefault.storageValue,
@@ -1068,6 +1071,8 @@ enum Defaults {
         DefaultsKey.screenshotFreeze: true,
         DefaultsKey.screenshotFullScreenShortcut: GlobalShortcut.screenshotFullScreenDefault.storageValue,
         DefaultsKey.screenshotFullScreenShortcutEnabled: false,
+        DefaultsKey.screenshotRepeatRegionShortcut: GlobalShortcut.screenshotRepeatRegionDefault.storageValue,
+        DefaultsKey.screenshotRepeatRegionShortcutEnabled: false,
         DefaultsKey.screenshotHideNextCapWindows: true,
         DefaultsKey.screenshotHighlightWindows: true,
         DefaultsKey.screenshotIncludePointer: false,

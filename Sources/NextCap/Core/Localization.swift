@@ -108,15 +108,32 @@ enum AppLanguage: String, CaseIterable, Identifiable {
 final class L10n: ObservableObject {
     static let shared = L10n()
 
+    /// Stored instead of a language code when the user follows the system, so
+    /// a later system-language change is picked up at launch.
+    static let systemLanguageTag = "system"
+
     @Published var language: AppLanguage {
         didSet { UserDefaults.standard.set(language.rawValue, forKey: DefaultsKey.language) }
+    }
+
+    var isFollowingSystemLanguage: Bool {
+        UserDefaults.standard.string(forKey: DefaultsKey.language) == Self.systemLanguageTag
+    }
+
+    /// `language` still publishes the concrete language the interface uses;
+    /// the marker written afterwards keeps "follow system" across launches.
+    func followSystemLanguage() {
+        language = .systemDefault
+        UserDefaults.standard.set(Self.systemLanguageTag, forKey: DefaultsKey.language)
     }
 
     var s: Strings { Strings.localized(language) }
 
     private init() {
-        if let raw = UserDefaults.standard.string(forKey: DefaultsKey.language),
-           let saved = AppLanguage(rawValue: raw) {
+        let raw = UserDefaults.standard.string(forKey: DefaultsKey.language)
+        if raw == Self.systemLanguageTag {
+            language = .systemDefault
+        } else if let raw, let saved = AppLanguage(rawValue: raw) {
             language = saved
         } else {
             language = .systemDefault

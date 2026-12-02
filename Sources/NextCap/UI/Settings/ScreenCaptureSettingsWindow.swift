@@ -11,6 +11,7 @@ import SwiftUI
 /// The settings window's categories.
 enum ScreenCaptureSettingsTab: Hashable {
     case general
+    case app
     case shortcuts
     case save
     case editor
@@ -35,6 +36,9 @@ struct ScreenCaptureSettingsWindow: View {
                 SettingsSidebarRow(title: strings.settingsGeneralTitle, icon: "gearshape",
                                    color: Color(red: 0.58, green: 0.58, blue: 0.60),
                                    tab: .general, selection: $tab)
+                SettingsSidebarRow(title: strings.settingsAppTitle, icon: "macwindow",
+                                   color: Color(red: 0.20, green: 0.58, blue: 0.60),
+                                   tab: .app, selection: $tab)
                 SettingsSidebarRow(title: strings.settingsShortcutsTitle, icon: "command",
                                    color: Color(red: 0.17, green: 0.52, blue: 0.95),
                                    tab: .shortcuts, selection: $tab)
@@ -60,6 +64,7 @@ struct ScreenCaptureSettingsWindow: View {
             Group {
                 switch tab {
                 case .general: ScreenshotCaptureSettings(page: .general)
+                case .app: ScreenshotCaptureSettings(page: .app)
                 case .shortcuts: ScreenshotCaptureSettings(page: .shortcuts)
                 case .save: ScreenshotCaptureSettings(page: .save)
                 case .editor: ScreenshotCaptureSettings(page: .editor)
@@ -67,7 +72,9 @@ struct ScreenCaptureSettingsWindow: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .frame(minWidth: 720, maxWidth: 720, minHeight: 560, maxHeight: 560)
+        // The shortcuts pane carries eight optional hotkeys; the window has to
+        // fit that card without cutting its last row.
+        .frame(minWidth: 720, maxWidth: 720, minHeight: 680, maxHeight: 680)
     }
 
     private var strings: ScreenshotFeatureStrings {

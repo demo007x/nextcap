@@ -13,6 +13,7 @@ final class ScreenshotService: ObservableObject {
     static let shared = ScreenshotService()
 
     @Published private(set) var fullScreenShortcutRegistrationFailed = false
+    @Published private(set) var repeatRegionShortcutRegistrationFailed = false
     @Published private(set) var lastCaptureShortcutRegistrationFailed = false
     @Published private(set) var clipboardShortcutRegistrationFailed = false
 
@@ -23,6 +24,9 @@ final class ScreenshotService: ObservableObject {
     private let lastCaptureHotkey = QuickToolHotkey(id: 22)
     private let fullScreenHotkey = QuickToolHotkey(id: 23)
     private let clipboardHotkey = QuickToolHotkey(id: 24)
+    // Tool shortcuts occupy 25 and up in ScreenCaptureService; this one sits
+    // clear of that range so adding a capture tool cannot collide with it.
+    private let repeatRegionHotkey = QuickToolHotkey(id: 40)
     private var editors: [ScreenshotEditorController] = []
     private var directCaptureTask: Task<Void, Never>?
     private var autoCopyTask: Task<Void, Never>?
@@ -103,6 +107,7 @@ final class ScreenshotService: ObservableObject {
             ScreenshotSupport.removeTemporaryDragDirectories()
         }
         fullScreenHotkey.onPress = { [weak self] in self?.captureFullScreen() }
+        repeatRegionHotkey.onPress = { [weak self] in self?.captureRepeatRegion() }
         lastCaptureHotkey.onPress = { [weak self] in self?.openLastCapture() }
         clipboardHotkey.onPress = { [weak self] in self?.openClipboardImage() }
     }
@@ -110,9 +115,11 @@ final class ScreenshotService: ObservableObject {
     func syncWithPreferences() {
         guard AppFeature.screenshot.isAvailable else {
             fullScreenShortcutRegistrationFailed = false
+            repeatRegionShortcutRegistrationFailed = false
             lastCaptureShortcutRegistrationFailed = false
             clipboardShortcutRegistrationFailed = false
             fullScreenHotkey.unregister()
+            repeatRegionHotkey.unregister()
             lastCaptureHotkey.unregister()
             clipboardHotkey.unregister()
             ScreenshotLastCaptureStore.clear()
@@ -129,6 +136,15 @@ final class ScreenshotService: ObservableObject {
             enabled: fullScreenEnabled,
             shortcut: fullScreenShortcut,
             storageKey: DefaultsKey.screenshotFullScreenShortcut)
+        let repeatRegionEnabled = defaults.bool(
+            forKey: DefaultsKey.screenshotRepeatRegionShortcutEnabled)
+        let repeatRegionShortcut = GlobalShortcut.saved(
+            for: DefaultsKey.screenshotRepeatRegionShortcut,
+            fallback: .screenshotRepeatRegionDefault)
+        repeatRegionShortcutRegistrationFailed = !repeatRegionHotkey.sync(
+            enabled: repeatRegionEnabled,
+            shortcut: repeatRegionShortcut,
+            storageKey: DefaultsKey.screenshotRepeatRegionShortcut)
         let lastCaptureEnabled = defaults.bool(
             forKey: DefaultsKey.screenshotLastCaptureShortcutEnabled)
         let lastCaptureShortcut = GlobalShortcut.saved(
@@ -155,6 +171,7 @@ final class ScreenshotService: ObservableObject {
 
     func suspend() {
         fullScreenHotkey.unregister()
+        repeatRegionHotkey.unregister()
         lastCaptureHotkey.unregister()
         clipboardHotkey.unregister()
     }
@@ -209,6 +226,11 @@ final class ScreenshotService: ObservableObject {
         QuickToolHUD.markScrollingCaptureFinishing()
         scrollingFinishSignal?.request()
         return true
+    }
+
+    /// Repeats the stored region in one step, exactly as the menu item does.
+    func captureRepeatRegion() {
+        ScreenCaptureService.shared.capture(initial: .screenshot, repeatLastRegion: true)
     }
 
     func captureFullScreen() {

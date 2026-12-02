@@ -12,6 +12,7 @@ import Carbon.HIToolbox
 import CoreGraphics
 import Foundation
 import ImageIO
+import SwiftUI
 
 @MainActor
 enum EditorSelfTest {
@@ -82,6 +83,8 @@ enum EditorSelfTest {
         log("二进制：\(SelfTestSupport.binaryStamp())")
         testFitMath()
         testCaptureEntry()
+        testAppChromeSettings()
+        testShortcutSettingsCoverage()
         testRepeatLastRegion()
         testEyedropperColor()
         testRegionMoveMapping()
@@ -97,8 +100,8 @@ enum EditorSelfTest {
 
     // MARK: - Fix
 
-    /// 菜单栏的「立即截取 / 滚动截图 / 录屏」已经选定了工具，会话里再弹模式选择就是让人重选；
-    /// 只有快捷键入口按各自偏好决定是否先弹选择条。
+    /// 捕捉菜单是全局偏好：开启时菜单项、快捷键和按钮都先显示模式选择，
+    /// 关闭时所有入口都直接进入各自工具，与入口类型无关。
     private static func testCaptureEntry() {
         let suiteName = "NextCapSelfTest.captureEntry"
         guard let defaults = UserDefaults(suiteName: suiteName) else {
@@ -107,14 +110,21 @@ enum EditorSelfTest {
         }
         defaults.removePersistentDomain(forName: suiteName)
         for tool in ScreenCaptureTool.allCases {
-            check("E1 \(tool) 菜单入口不弹模式选择",
-                  !tool.showsCaptureMenu(fromShortcut: false, defaults: defaults))
-            check("E2 \(tool) 快捷键入口默认弹模式选择",
-                  tool.showsCaptureMenu(fromShortcut: true, defaults: defaults))
+            check("E1 \(tool) 默认显示捕捉菜单", tool.showsCaptureMenu(defaults: defaults))
         }
-        defaults.set(false, forKey: ScreenCaptureTool.screenshot.showCaptureMenuOnShortcutKey)
-        check("E3 快捷键关闭偏好后直接进入对应工具",
-              !ScreenCaptureTool.screenshot.showsCaptureMenu(fromShortcut: true, defaults: defaults))
+        defaults.set(false, forKey: ScreenCaptureTool.screenshot.showCaptureMenuKey)
+        check("E2 关闭偏好后直接进入对应工具",
+              !ScreenCaptureTool.screenshot.showsCaptureMenu(defaults: defaults))
+        ScreenCaptureTool.setShowsCaptureMenu(false, defaults: defaults)
+        check("E4 一个开关关闭后所有工具都不再显示捕捉菜单",
+              ScreenCaptureTool.allCases.allSatisfy {
+                  !$0.showsCaptureMenu(defaults: defaults)
+              })
+        ScreenCaptureTool.setShowsCaptureMenu(true, defaults: defaults)
+        check("E5 重新打开后所有工具恢复捕捉菜单",
+              ScreenCaptureTool.allCases.allSatisfy {
+                  $0.showsCaptureMenu(defaults: defaults)
+              })
 
         let menulessShot = ScreenCaptureSelectionOptions(
             availableTools: [.screenshot, .scrolling],
@@ -133,6 +143,64 @@ enum EditorSelfTest {
         check("Q3c 滚动截图保留引导", !menulessScroll.omitsCaptureGuide)
 
         defaults.removePersistentDomain(forName: suiteName)
+    }
+
+    /// 外观与语言是应用级偏好：默认外观必须是“跟随系统”，语言标记不能
+    /// 被当成某个具体语言代码；登录项依赖系统状态，无法在自测里注册。
+    private static func testAppChromeSettings() {
+        check("A1 外观默认跟随系统",
+              Defaults.registeredDefaults[DefaultsKey.appearance] as? String
+                  == AppAppearance.system.rawValue)
+        check("A2 浅色外观可解析",
+              AppAppearance(rawValue: "light")?.nsAppearance?.name == .aqua)
+        check("A3 深色外观可解析",
+              AppAppearance(rawValue: "dark")?.nsAppearance?.name == .darkAqua)
+        check("A4 系统外观不覆盖 App", AppAppearance.system.nsAppearance == nil)
+        check("A5 语言跟随系统标记不是语言代码",
+              AppLanguage(rawValue: L10n.systemLanguageTag) == nil)
+        let strings = FeatureStrings.screenshot(.zhHans)
+        check("A6 外观与语言文案已本地化",
+              !strings.appearanceLabel.isEmpty && !strings.languageSystem.isEmpty)
+    }
+
+    /// 快捷键设置里的行必须与菜单动作一一对应：漏一行，那个动作就没有
+    /// 可配置的全局快捷键。默认组合互不重复，否则启用两行就会互相抢。
+    private static func testShortcutSettingsCoverage() {
+        let menuRoles: [GlobalShortcutRole] = [
+            .screenshot, .screenshotRepeatRegion, .screenshotScrolling,
+            .screenRecorder, .recentCaptures,
+        ]
+        for role in menuRoles {
+            check("S1 \(role.storageKey) 在可用快捷键清单内",
+                  GlobalShortcutRole.availableRoles().contains(role))
+            check("S2 \(role.storageKey) 已注册默认组合",
+                  UserDefaults.standard.object(forKey: role.storageKey) != nil)
+            for key in role.requiredEnableKeys {
+                check("S2b \(key) 已注册启用默认值",
+                      UserDefaults.standard.object(forKey: key) != nil)
+            }
+        }
+        let defaultsInUse = menuRoles.map(\.defaultShortcut)
+        check("S3 快捷键行的默认组合互不重复",
+              Set(defaultsInUse).count == defaultsInUse.count)
+        check("S4 重复选区快捷键参与冲突检测",
+              GlobalShortcutRole.conflict(for: .screenshotRepeatRegionDefault,
+                                          excluding: .screenshot,
+                                          isOn: { _ in true },
+                                          isAvailable: { _ in true })
+                  == .screenshotRepeatRegion)
+        check("S5 重复选区行标题与菜单一致",
+              GlobalShortcutRole.screenshotRepeatRegion.title(L10n.shared.s)
+                  == FeatureStrings.screenshot(L10n.shared.language).repeatLastRegion)
+        check("S6 菜单项能显示立即截取的组合键",
+              GlobalShortcut.screenshotDefault.menuKeyEquivalent == KeyEquivalent("4")
+                  && GlobalShortcut.screenshotDefault.menuEventModifiers
+                      == [.control, .option, .command])
+        check("S6b 菜单项能显示重复选区的组合键",
+              GlobalShortcut.screenshotRepeatRegionDefault.menuKeyEquivalent == KeyEquivalent("r"))
+        check("S6c 无字符映射的按键不产生错误菜单提示",
+              GlobalShortcut(keyCode: Int64(kVK_F1), modifiers: [.control])
+                  .menuKeyEquivalent == nil)
     }
 
     /// 菜单「重复上次选区」一步出图沿用存下的视图矩形：经像素裁切再回到

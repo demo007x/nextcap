@@ -8,6 +8,7 @@ import SwiftUI
 /// so nothing repeats across pages.
 enum ScreenshotCaptureSettingsPage: Hashable {
     case general
+    case app
     case shortcuts
     case save
     case editor
@@ -16,8 +17,20 @@ enum ScreenshotCaptureSettingsPage: Hashable {
 struct ScreenshotCaptureSettings: View {
     var page: ScreenshotCaptureSettingsPage = .general
     @ObservedObject private var l10n = L10n.shared
-    @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var service = ScreenshotService.shared
+    @ObservedObject private var captureService = ScreenCaptureService.shared
+    @ObservedObject private var recentCaptures = RecentCaptureService.shared
+    @ObservedObject private var login = LaunchAtLoginService.shared
+    @AppStorage(DefaultsKey.screenshotShortcutEnabled)
+    private var captureShortcutEnabled = false
+    @AppStorage(DefaultsKey.screenshotRepeatRegionShortcutEnabled)
+    private var repeatRegionShortcutEnabled = false
+    @AppStorage(DefaultsKey.screenshotScrollingShortcutEnabled)
+    private var scrollingShortcutEnabled = false
+    @AppStorage(DefaultsKey.recorderShortcutEnabled)
+    private var recorderShortcutEnabled = false
+    @AppStorage(DefaultsKey.recentCapturesShortcutEnabled)
+    private var recentCapturesShortcutEnabled = false
     @AppStorage(DefaultsKey.screenshotFullScreenShortcutEnabled)
     private var fullScreenShortcutEnabled = false
     @AppStorage(DefaultsKey.screenshotLastCaptureShortcutEnabled)
@@ -27,6 +40,7 @@ struct ScreenshotCaptureSettings: View {
     @AppStorage(DefaultsKey.screenshotScrollingAutoScroll) private var autoScroll = false
     @AppStorage(DefaultsKey.screenshotFreeze) private var freeze = true
     @AppStorage(DefaultsKey.screenshotHideNextCapWindows) private var hideNextCapWindows = true
+    @AppStorage(DefaultsKey.screenshotShowCaptureMenuOnShortcut) private var showCaptureMenu = true
     @AppStorage(DefaultsKey.screenshotSaveFolder) private var saveFolder = ""
     @AppStorage(DefaultsKey.screenshotSaveSubfolder) private var saveSubfolder = ""
     @AppStorage(DefaultsKey.screenshotFileNamePattern) private var fileNamePattern = ""
@@ -51,6 +65,7 @@ struct ScreenshotCaptureSettings: View {
     @AppStorage(AppFeature.shelf.availabilityKey) private var shelfAvailable = false
     @AppStorage(DefaultsKey.screenshotPreviewPosition) private var previewPositionRaw = ""
     @AppStorage(DefaultsKey.screenshotPreviewTakesFocus) private var previewTakesFocus = true
+    @AppStorage(DefaultsKey.appearance) private var appearanceRaw = AppAppearance.system.rawValue
 
     private var strings: ScreenshotFeatureStrings {
         FeatureStrings.screenshot(l10n.language)
@@ -61,6 +76,7 @@ struct ScreenshotCaptureSettings: View {
     private var pageTitle: String {
         switch page {
         case .general: strings.settingsGeneralTitle
+        case .app: strings.settingsAppTitle
         case .shortcuts: strings.settingsShortcutsTitle
         case .save: strings.settingsSaveTitle
         case .editor: strings.toolShortcutsTitle
@@ -81,6 +97,8 @@ struct ScreenshotCaptureSettings: View {
                 switch page {
                 case .general:
                     generalSections
+                case .app:
+                    appSections
                 case .shortcuts:
                     shortcutsCard
                 case .save:
@@ -100,8 +118,9 @@ struct ScreenshotCaptureSettings: View {
         .background(SettingsStyle.pageFill)
     }
 
-    /// Capture behaviour, then delay and pointer, then the loupe's own options
-    /// behind a disclosure — one card per semantic group.
+    /// Capture behaviour, delay and pointer, then the loupe's own options and
+    /// the quick preview — the General pane stays capture-only; app chrome and
+    /// permissions live in the App pane.
     private var generalSections: some View {
         VStack(alignment: .leading, spacing: SettingsStyle.sectionSpacing) {
             SettingsCard {
@@ -109,10 +128,6 @@ struct ScreenshotCaptureSettings: View {
                     SettingsSwitch(title: strings.scrollingAutoScrollToggle,
                                    caption: strings.scrollingAutoScrollCaption,
                                    isOn: $autoScroll)
-                }
-                if autoScroll, !permissions.accessibility {
-                    SettingsSeparator()
-                    SettingsRow { PermissionRow(kind: .accessibility) }
                 }
                 SettingsSeparator()
                 SettingsRow {
@@ -125,9 +140,14 @@ struct ScreenshotCaptureSettings: View {
                     SettingsSwitch(title: strings.hideNextCapWindowsToggle,
                                    isOn: $hideNextCapWindows)
                 }
-                if !permissions.screenRecording {
-                    SettingsSeparator()
-                    SettingsRow { PermissionRow(kind: .screenRecording) }
+                SettingsSeparator()
+                SettingsRow {
+                    // Applies to every entry — menu item, shortcut or button.
+                    SettingsSwitch(title: strings.showCaptureMenu,
+                                   isOn: $showCaptureMenu)
+                        .onChange(of: showCaptureMenu) { _, isOn in
+                            ScreenCaptureTool.setShowsCaptureMenu(isOn)
+                        }
                 }
             }
 
@@ -162,70 +182,206 @@ struct ScreenshotCaptureSettings: View {
             }
 
             SettingsCard {
-                SettingsRow { moreOptionsDisclosure }
-            }
-        }
-    }
-
-    /// Loupe and preview options, folded behind the single "more options"
-    /// entry so the general pane stays scannable.
-    private var moreOptionsDisclosure: some View {
-        DisclosureGroup {
-            VStack(alignment: .leading, spacing: SettingsStyle.rowStackSpacing) {
-                SettingsSwitch(title: strings.loupeStartsOnToggle, isOn: $loupeStartsOn)
-                SettingsSwitch(title: strings.loupeRememberZoomToggle, isOn: $rememberLoupeZoom)
+                SettingsRow {
+                    SettingsSwitch(title: strings.loupeStartsOnToggle, isOn: $loupeStartsOn)
+                }
+                SettingsSeparator()
+                SettingsRow {
+                    SettingsSwitch(title: strings.loupeRememberZoomToggle,
+                                   isOn: $rememberLoupeZoom)
+                }
                 if !rememberLoupeZoom {
-                    SettingsControlRow(strings.loupeDefaultZoomLabel) {
-                        Picker(strings.loupeDefaultZoomLabel, selection: $loupeDefaultZoom) {
-                            ForEach(ScreenshotSupport.captureLoupeDefaultZooms,
-                                    id: \.self) { zoom in
-                                Text(zoom.formatted(
-                                    .number.precision(.fractionLength(0...1))) + "×")
-                                    .tag(zoom)
+                    SettingsSeparator()
+                    SettingsRow {
+                        SettingsControlRow(strings.loupeDefaultZoomLabel) {
+                            Picker(strings.loupeDefaultZoomLabel,
+                                   selection: $loupeDefaultZoom) {
+                                ForEach(ScreenshotSupport.captureLoupeDefaultZooms,
+                                        id: \.self) { zoom in
+                                    Text(zoom.formatted(
+                                        .number.precision(.fractionLength(0...1))) + "×")
+                                        .tag(zoom)
+                                }
                             }
+                            .labelsHidden()
+                        }
+                    }
+                }
+                SettingsSeparator()
+                SettingsRow {
+                    VStack(alignment: .leading,
+                           spacing: SettingsStyle.rowStackSpacing) {
+                        SettingsControlRow(strings.loupeWheelZoomLabel) {
+                            Picker(strings.loupeWheelZoomLabel,
+                                   selection: $steppedLoupeZoomByDefault) {
+                                Text(strings.loupeZoomFast).tag(false)
+                                Text(strings.loupeZoomStepped).tag(true)
+                            }
+                            .pickerStyle(.segmented)
+                            .labelsHidden()
+                            .settingsSegmentedControl()
+                        }
+                        SettingsStyle.caption(strings.loupeZoomOptionCaption)
+                    }
+                }
+            }
+
+            SettingsCard {
+                SettingsRow {
+                    SettingsControlRow(strings.previewPositionLabel) {
+                        Picker(strings.previewPositionLabel,
+                               selection: $previewPositionRaw) {
+                            Text(strings.previewPositionAutomatic)
+                                .tag(ScreenshotSupport.QuickPreviewPosition.automatic.rawValue)
+                            Text(strings.previewPositionTopLeft)
+                                .tag(ScreenshotSupport.QuickPreviewPosition.topLeft.rawValue)
+                            Text(strings.previewPositionTopRight)
+                                .tag(ScreenshotSupport.QuickPreviewPosition.topRight.rawValue)
+                            Text(strings.previewPositionBottomLeft)
+                                .tag(ScreenshotSupport.QuickPreviewPosition.bottomLeft.rawValue)
+                            Text(strings.previewPositionBottomRight)
+                                .tag(ScreenshotSupport.QuickPreviewPosition.bottomRight.rawValue)
                         }
                         .labelsHidden()
                     }
                 }
-                SettingsControlRow(strings.loupeWheelZoomLabel) {
-                    Picker(strings.loupeWheelZoomLabel, selection: $steppedLoupeZoomByDefault) {
-                        Text(strings.loupeZoomFast).tag(false)
-                        Text(strings.loupeZoomStepped).tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .settingsSegmentedControl()
+                SettingsSeparator()
+                SettingsRow {
+                    SettingsSwitch(title: strings.previewFocusToggle,
+                                   caption: strings.previewFocusCaption,
+                                   isOn: $previewTakesFocus)
                 }
-                SettingsStyle.caption(strings.loupeZoomOptionCaption)
-                SettingsControlRow(strings.previewPositionLabel) {
-                    Picker(strings.previewPositionLabel, selection: $previewPositionRaw) {
-                        Text(strings.previewPositionAutomatic)
-                            .tag(ScreenshotSupport.QuickPreviewPosition.automatic.rawValue)
-                        Text(strings.previewPositionTopLeft)
-                            .tag(ScreenshotSupport.QuickPreviewPosition.topLeft.rawValue)
-                        Text(strings.previewPositionTopRight)
-                            .tag(ScreenshotSupport.QuickPreviewPosition.topRight.rawValue)
-                        Text(strings.previewPositionBottomLeft)
-                            .tag(ScreenshotSupport.QuickPreviewPosition.bottomLeft.rawValue)
-                        Text(strings.previewPositionBottomRight)
-                            .tag(ScreenshotSupport.QuickPreviewPosition.bottomRight.rawValue)
-                    }
-                    .labelsHidden()
-                }
-                SettingsSwitch(title: strings.previewFocusToggle,
-                               caption: strings.previewFocusCaption,
-                               isOn: $previewTakesFocus)
             }
-            .padding(.top, SettingsStyle.rowStackSpacing)
-        } label: {
-            Text(FeatureStrings.recorder(l10n.language).moreOptions)
-                .font(.system(size: SettingsStyle.rowTitleFontSize))
         }
     }
 
-    /// The optional global hotkeys, all in one card.
+    /// App-level preferences: appearance, language, login item and the two TCC
+    /// permissions. Kept apart from the capture cards so General stays about
+    /// what a capture does.
+    private var appSections: some View {
+        VStack(alignment: .leading, spacing: SettingsStyle.sectionSpacing) {
+            appCard
+            permissionsCard
+        }
+    }
+
+    /// Appearance, language and the login item apply to every window, so they
+    /// open the pane instead of being folded into a capture card.
+    private var appCard: some View {
+        SettingsCard {
+            SettingsRow {
+                SettingsControlRow(strings.appearanceLabel) {
+                    Picker(strings.appearanceLabel, selection: $appearanceRaw) {
+                        Text(strings.appearanceSystem).tag(AppAppearance.system.rawValue)
+                        Text(strings.appearanceLight).tag(AppAppearance.light.rawValue)
+                        Text(strings.appearanceDark).tag(AppAppearance.dark.rawValue)
+                    }
+                    .labelsHidden()
+                    .onChange(of: appearanceRaw) { _, raw in
+                        AppAppearance.apply(raw)
+                    }
+                }
+            }
+            SettingsSeparator()
+            SettingsRow {
+                SettingsControlRow(l10n.s.languageLabel) { languagePicker }
+            }
+            SettingsSeparator()
+            SettingsRow {
+                SettingsSwitch(title: l10n.s.launchAtLogin, isOn: launchAtLoginBinding)
+            }
+            if login.needsApproval {
+                SettingsSeparator()
+                SettingsRow {
+                    VStack(alignment: .leading,
+                           spacing: SettingsStyle.rowStackSpacing) {
+                        SettingsStyle.caption(l10n.s.launchAtLoginNeedsApproval)
+                        Button(l10n.s.permissionOpenSettings) {
+                            login.openLoginItemsSettings()
+                        }
+                        .controlSize(.small)
+                    }
+                }
+            } else if login.needsApplicationsFolder {
+                SettingsSeparator()
+                SettingsRow {
+                    SettingsStyle.caption(l10n.s.launchAtLoginNeedsApplications)
+                }
+            }
+        }
+    }
+
+    /// The two TCC permissions a capture depends on, with the request and
+    /// System Settings paths always visible instead of only while missing.
+    private var permissionsCard: some View {
+        SettingsCard {
+            SettingsRow { PermissionRow(kind: .screenRecording) }
+            SettingsSeparator()
+            SettingsRow { PermissionRow(kind: .accessibility) }
+            SettingsSeparator()
+            SettingsRow { SettingsStyle.caption(l10n.s.permissionRestartNote) }
+        }
+    }
+
+    private var languagePicker: some View {
+        Picker(l10n.s.languageLabel, selection: languageSelection) {
+            Text(strings.languageSystem).tag(L10n.systemLanguageTag)
+            ForEach(AppLanguage.allCases) { language in
+                Text(language.displayName).tag(language.rawValue)
+            }
+        }
+        .labelsHidden()
+    }
+
+    /// "Follow system" is a stored marker rather than a language code, so the
+    /// picker reads and writes that marker alongside concrete languages.
+    private var languageSelection: Binding<String> {
+        Binding {
+            l10n.isFollowingSystemLanguage
+                ? L10n.systemLanguageTag
+                : l10n.language.rawValue
+        } set: { raw in
+            if raw == L10n.systemLanguageTag {
+                l10n.followSystemLanguage()
+            } else if let language = AppLanguage(rawValue: raw) {
+                l10n.language = language
+            }
+        }
+    }
+
+    private var launchAtLoginBinding: Binding<Bool> {
+        Binding { login.isOn } set: { login.setEnabled($0) }
+    }
+
+    /// The optional global hotkeys, in menu order: the five capture actions,
+    /// then the editor and history extras.
     private var shortcutsCard: some View {
         SettingsCard {
+            shortcutGroup(title: strings.captureButton,
+                          enabled: $captureShortcutEnabled,
+                          failed: captureService.toolShortcutRegistrationFailures.contains(.screenshot),
+                          role: .screenshot)
+            SettingsSeparator()
+            shortcutGroup(title: strings.repeatLastRegion,
+                          enabled: $repeatRegionShortcutEnabled,
+                          failed: service.repeatRegionShortcutRegistrationFailed,
+                          role: .screenshotRepeatRegion)
+            SettingsSeparator()
+            shortcutGroup(title: strings.scrollingCaptureTitle,
+                          enabled: $scrollingShortcutEnabled,
+                          failed: captureService.toolShortcutRegistrationFailures.contains(.scrolling),
+                          role: .screenshotScrolling)
+            SettingsSeparator()
+            shortcutGroup(title: FeatureStrings.recorder(l10n.language).pageTitle,
+                          enabled: $recorderShortcutEnabled,
+                          failed: captureService.toolShortcutRegistrationFailures.contains(.recording),
+                          role: .screenRecorder)
+            SettingsSeparator()
+            shortcutGroup(title: FeatureStrings.recentCaptures(l10n.language).title,
+                          enabled: $recentCapturesShortcutEnabled,
+                          failed: recentCaptures.shortcutRegistrationFailed,
+                          role: .recentCaptures)
+            SettingsSeparator()
             shortcutGroup(title: strings.fullScreenShortcutTitle,
                           enabled: $fullScreenShortcutEnabled,
                           failed: service.fullScreenShortcutRegistrationFailed,
@@ -249,12 +405,21 @@ struct ScreenshotCaptureSettings: View {
                                role: GlobalShortcutRole) -> some View {
         SettingsRow {
             VStack(alignment: .leading, spacing: SettingsStyle.rowStackSpacing) {
-                SettingsSwitch(title: title, isOn: enabled)
-                    .onChange(of: enabled.wrappedValue) { _, _ in
-                        ScreenshotService.shared.syncWithPreferences()
+                HStack(spacing: 12) {
+                    Text(title)
+                        .lineLimit(1)
+                    Spacer(minLength: 12)
+                    ShortcutPreferenceRow(role: role,
+                                          isEnabled: enabled.wrappedValue,
+                                          showsLabel: false) {
+                        syncShortcutServices()
                     }
-                ShortcutPreferenceRow(role: role, isEnabled: enabled.wrappedValue) {
-                    ScreenshotService.shared.syncWithPreferences()
+                    Toggle("", isOn: enabled)
+                        .labelsHidden()
+                        .accessibilityLabel(title)
+                        .onChange(of: enabled.wrappedValue) { _, _ in
+                            syncShortcutServices()
+                        }
                 }
                 if enabled.wrappedValue, failed {
                     Text(l10n.s.shortcutUnavailable)
@@ -263,6 +428,14 @@ struct ScreenshotCaptureSettings: View {
                 }
             }
         }
+    }
+
+    /// Each shortcut belongs to the service that registers it, so every one of
+    /// them re-reads the preferences after a toggle or a new combination.
+    private func syncShortcutServices() {
+        ScreenshotService.shared.syncWithPreferences()
+        ScreenCaptureService.shared.syncWithPreferences()
+        RecentCaptureService.shared.syncWithPreferences()
     }
 
     /// Clipboard, then save location and naming, then the remaining output

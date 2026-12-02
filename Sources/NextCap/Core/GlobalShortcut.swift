@@ -210,6 +210,9 @@ struct GlobalShortcut: Equatable, Hashable {
     // Default screenshot shortcut on the available control-option-command layer.
     static let screenshotDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_4),
                                                   modifiers: [.control, .option, .command])
+    // R for repeat, beside the capture key on the same free layer.
+    static let screenshotRepeatRegionDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_R),
+                                                              modifiers: [.control, .option, .command])
     static let screenshotScrollingDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_4),
                                                            modifiers: [.control, .option, .shift, .command])
     // Full screen sits beside the selector's 4 and the recorder's 5.
@@ -708,6 +711,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
     case screenOCR
     case screenRecorder
     case screenshot
+    case screenshotRepeatRegion
     case screenshotScrolling
     case screenshotFullScreen
     case screenshotLastCapture
@@ -723,6 +727,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .screenRecorder: return DefaultsKey.recorderShortcut
         case .screenshotScrolling: return DefaultsKey.screenshotScrollingShortcut
         case .screenshot: return DefaultsKey.screenshotShortcut
+        case .screenshotRepeatRegion: return DefaultsKey.screenshotRepeatRegionShortcut
         case .screenshotFullScreen: return DefaultsKey.screenshotFullScreenShortcut
         case .screenshotLastCapture: return DefaultsKey.screenshotLastCaptureShortcut
         case .recentCaptures: return DefaultsKey.recentCapturesShortcut
@@ -737,6 +742,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .screenRecorder: return .screenRecorderDefault
         case .screenshotScrolling: return .screenshotScrollingDefault
         case .screenshot: return .screenshotDefault
+        case .screenshotRepeatRegion: return .screenshotRepeatRegionDefault
         case .screenshotFullScreen: return .screenshotFullScreenDefault
         case .screenshotLastCapture: return .screenshotLastCaptureDefault
         case .recentCaptures: return .recentCapturesDefault
@@ -768,7 +774,8 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .colorPicker: return strings.colorPickerName
         case .screenOCR: return strings.ocrName
         case .screenRecorder: return FeatureStrings.recorder(L10n.shared.language).pageTitle
-        case .screenshot: return screenshot.pageTitle
+        case .screenshot: return screenshot.captureButton
+        case .screenshotRepeatRegion: return screenshot.repeatLastRegion
         case .screenshotScrolling: return screenshot.scrollingCaptureTitle
         case .screenshotFullScreen: return screenshot.fullScreenShortcutTitle
         case .screenshotLastCapture: return screenshot.editLastCapture
@@ -801,6 +808,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .screenRecorder: return [DefaultsKey.recorderShortcutEnabled]
         case .screenshotScrolling: return [DefaultsKey.screenshotScrollingShortcutEnabled]
         case .screenshot: return [DefaultsKey.screenshotShortcutEnabled]
+        case .screenshotRepeatRegion: return [DefaultsKey.screenshotRepeatRegionShortcutEnabled]
         case .screenshotFullScreen: return [DefaultsKey.screenshotFullScreenShortcutEnabled]
         case .screenshotLastCapture: return [DefaultsKey.screenshotLastCaptureShortcutEnabled]
         case .recentCaptures: return [DefaultsKey.recentCapturesShortcutEnabled]
@@ -873,8 +881,9 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
 
     /// Chooser tools first, in chooser order, then shared history and screenshot extras.
     static let captureDisplayOrder: [GlobalShortcutRole] = [
-        .screenshot, .screenRecorder, .screenOCR, .colorPicker, .screenshotScrolling,
-        .recentCaptures, .screenshotFullScreen, .screenshotLastCapture, .screenshotClipboard,
+        .screenshot, .screenshotRepeatRegion, .screenRecorder, .screenOCR, .colorPicker,
+        .screenshotScrolling, .recentCaptures, .screenshotFullScreen, .screenshotLastCapture,
+        .screenshotClipboard,
     ]
 
     /// The given roles narrowed to the capture group, in display order. The

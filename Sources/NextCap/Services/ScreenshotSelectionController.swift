@@ -479,7 +479,7 @@ final class ScreenshotSelectionController {
         guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
               let tool = ScreenCaptureTool.matchingShortcut(event.charactersIgnoringModifiers),
               let screenCaptureOptions,
-              // 菜单与按钮已经选定了工具，会话内只接受这一个。
+              // 关闭捕捉菜单时，会话内只接受这一个工具。
               screenCaptureOptions.showsCaptureMenu,
               screenCaptureOptions.availableTools.contains(tool)
         else { return false }
@@ -508,13 +508,13 @@ final class ScreenshotSelectionController {
             scrollingCaptureEnabled.toggle()
             return
         }
-        // 菜单与按钮已经选定了工具，会话内不再切换。
+        // 关闭捕捉菜单时，会话内不再切换工具。
         guard screenCaptureOptions.showsCaptureMenu else { return }
         if screenCaptureOptions.availableTools.contains(.scrolling) {
             screenCaptureOptions.select(scrollingCaptureEnabled ? .screenshot : .scrolling)
         } else {
-            // A screenshot shortcut used over a recording has a single-tool
-            // chooser. S still toggles its original region-only capture.
+            // A chooser can lack scrolling when its tools were narrowed; S
+            // still toggles the original region-only capture.
             scrollingCaptureEnabled.toggle()
         }
         panels.forEach { $0.overlayView.refreshPointerState() }

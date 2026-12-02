@@ -61,7 +61,8 @@ Most screenshot tools are either bloated subscription suites, or charge separate
 ### Share and system
 
 - **Sharing.** Copy to the clipboard, save to a file, or hand off to the system share sheet.
-- **Global shortcuts.** Registered with Carbon and recordable in Settings.
+- **Global shortcuts.** Registered with Carbon and recordable in Settings, one row per action.
+- **App pane.** Appearance (system / light / dark), interface language (15 languages or follow the system), launch at login, and Screen Recording / Accessibility status with request and System Settings shortcuts.
 - **15 languages.** Fully offline string tables.
 
 <div align="center">
@@ -70,7 +71,7 @@ Most screenshot tools are either bloated subscription suites, or charge separate
 |---|---|
 | ![Settings · light](docs/assets/settings-light.png) | ![Settings · dark](docs/assets/settings-dark.png) |
 
-*A native-style preferences window with a four-category sidebar that follows the system appearance.*
+*A native-style preferences window with a five-category sidebar; appearance and language follow the system by default and can be overridden in App.*
 
 </div>
 

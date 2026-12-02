@@ -47,8 +47,9 @@ enum ScreenCaptureTool: String, CaseIterable {
         }
     }
 
-    /// A tool's own global shortcut, which opens the chooser already on that
-    /// mode. The screenshot tool's entry keeps the storage keys of the old
+    /// A tool's own global shortcut, which opens the session on that mode; the
+    /// capture-menu preference decides whether the chooser appears first.
+    /// The screenshot tool's entry keeps the storage keys of the old
     /// general capture shortcut, so an existing combination keeps working
     /// unchanged under its new per-tool name.
     ///
@@ -81,7 +82,10 @@ enum ScreenCaptureTool: String, CaseIterable {
         }
     }
 
-    var showCaptureMenuOnShortcutKey: String {
+    /// The stored key keeps its historical "...OnShortcut" name so an existing
+    /// choice survives; the preference now means "show the capture menu",
+    /// whichever entry opened the session.
+    var showCaptureMenuKey: String {
         switch self {
         case .screenshot: return DefaultsKey.screenshotShowCaptureMenuOnShortcut
         case .scrolling: return DefaultsKey.screenshotScrollingShowCaptureMenuOnShortcut
@@ -91,18 +95,21 @@ enum ScreenCaptureTool: String, CaseIterable {
         }
     }
 
-    /// A menu item or a feature button has already picked this tool, so the
-    /// session must not offer another one. Only a shortcut entry may open the
-    /// chooser first, and only when that tool's preference allows it.
-    func showsCaptureMenu(fromShortcut: Bool, defaults: UserDefaults = .standard) -> Bool {
-        fromShortcut && (defaults.object(forKey: showCaptureMenuOnShortcutKey) as? Bool ?? true)
+    /// One preference decides for every entry — menu item, shortcut or button:
+    /// on offers the mode chooser first, off goes straight to this tool.
+    func showsCaptureMenu(defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: showCaptureMenuKey) as? Bool ?? true
     }
 
-    /// A running recording blocks the capture menu, because picking recording
-    /// from it would stop the take. A shortcut that skips the menu can only
-    /// reach its own tool, so it may run on top of the recording.
-    func opensDuringRecording(fromShortcut: Bool, defaults: UserDefaults = .standard) -> Bool {
-        self != .recording && !showsCaptureMenu(fromShortcut: fromShortcut, defaults: defaults)
+    /// The settings switch speaks for every tool at once: the per-tool keys
+    /// stay because `showsCaptureMenu` reads them, but the UI never exposes
+    /// them separately, so one choice cannot leave tools disagreeing.
+    static func setShowsCaptureMenu(_ isOn: Bool,
+                                    defaults: UserDefaults = .standard,
+                                    tools: [ScreenCaptureTool] = allCases) {
+        for tool in tools {
+            defaults.set(isOn, forKey: tool.showCaptureMenuKey)
+        }
     }
 
     var systemImageName: String {

@@ -170,6 +170,7 @@ enum DebugHooks {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                 let picked: ScreenCaptureSettingsTab
                 switch tab {
+                case "app": picked = .app
                 case "shortcuts": picked = .shortcuts
                 case "save": picked = .save
                 case "editor": picked = .editor
@@ -183,7 +184,7 @@ enum DebugHooks {
         if environment["NEXTCAP_OPEN_SETTINGS"] == "1" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                 let tabs: [(ScreenCaptureSettingsTab, String)] = [
-                    (.editor, "editor"), (.save, "save"),
+                    (.editor, "editor"), (.save, "save"), (.app, "app"),
                     (.shortcuts, "shortcuts"), (.general, "general"),
                 ]
                 for (index, (tab, _)) in tabs.enumerated() {
@@ -208,6 +209,7 @@ enum DebugHooks {
                 // 机器上浅色图也会是深色。
                 let tab: ScreenCaptureSettingsTab
                 switch environment["NEXTCAP_SNAPSHOT_SETTINGS_TAB"] {
+                case "app": tab = .app
                 case "shortcuts": tab = .shortcuts
                 case "save": tab = .save
                 case "editor": tab = .editor

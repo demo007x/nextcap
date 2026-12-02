@@ -70,7 +70,7 @@ final class ScreenCaptureService: ObservableObject {
 
     private init() {
         for (tool, hotkey) in toolHotkeys {
-            hotkey.onPress = { [weak self] in self?.capture(initial: tool, fromShortcut: true) }
+            hotkey.onPress = { [weak self] in self?.capture(initial: tool) }
         }
     }
 
@@ -112,15 +112,14 @@ final class ScreenCaptureService: ObservableObject {
         cancelSelection()
     }
 
-    /// Opens the same chooser from every feature surface. A menu item or a
-    /// feature button fixes the tool; only a shortcut entry may show the
-    /// chooser first and let the person pick another one.
+    /// Opens the same chooser from every feature surface. The capture-menu
+    /// preference decides for all entries, menu and shortcut alike, whether
+    /// the session starts with the chooser or goes straight to `initial`.
     ///
     /// `repeatLastRegion` repeats the stored region in one step: the frozen
     /// display is cropped to that rectangle and handed to the in-place editor,
     /// so the pill toolbar is there to annotate immediately.
     func capture(initial preferred: ScreenCaptureTool? = nil,
-                 fromShortcut: Bool = false,
                  repeatLastRegion: Bool = false) {
         if preferred == .scrolling, ScreenshotService.shared.finishScrollingCaptureIfActive() { return }
         // A take in flight keeps the screen to itself; the recording hotkey
@@ -145,7 +144,7 @@ final class ScreenCaptureService: ObservableObject {
             return
         }
 
-        let showsCaptureMenu = selected.showsCaptureMenu(fromShortcut: fromShortcut)
+        let showsCaptureMenu = selected.showsCaptureMenu()
         let delay = selected == .screenshot || selected == .scrolling
             ? ScreenshotSupport.sanitizedDelay(
                 UserDefaults.standard.integer(forKey: DefaultsKey.screenshotDelay))

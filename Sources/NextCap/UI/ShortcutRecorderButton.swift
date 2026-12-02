@@ -309,6 +309,7 @@ struct ShortcutPreferenceRow: View {
 
     private let role: GlobalShortcutRole
     private let isEnabled: Bool
+    private let showsLabel: Bool
     private let label: String?
     private let symbolName: String?
     private let contextLabel: String?
@@ -327,6 +328,7 @@ struct ShortcutPreferenceRow: View {
 
     init(role: GlobalShortcutRole,
          isEnabled: Bool = true,
+         showsLabel: Bool = true,
          label: String? = nil,
          symbolName: String? = nil,
          contextLabel: String? = nil,
@@ -340,6 +342,7 @@ struct ShortcutPreferenceRow: View {
          onChange: @escaping () -> Void) {
         self.role = role
         self.isEnabled = isEnabled
+        self.showsLabel = showsLabel
         self.label = label
         self.symbolName = symbolName
         self.contextLabel = contextLabel
@@ -356,63 +359,18 @@ struct ShortcutPreferenceRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            HStack(alignment: .top, spacing: 8) {
-                ShortcutRowLabel(title: label ?? l10n.s.shelfHotkeyLabel,
-                                 symbolName: symbolName,
-                                 contextLabel: contextLabel,
-                                 statusText: statusText,
-                                 statusIsActive: statusIsActive)
-                Spacer()
-                VStack(alignment: .trailing, spacing: 4) {
-                    HStack(spacing: 8) {
-                        ShortcutRecorderButton(shortcut: pendingTakeOver ?? shortcut,
-                                               isEnabled: isEnabled,
-                                               waitingTitle: l10n.s.shortcutPressKeys,
-                                               emptyTitle: role.supportsClearing && assignedShortcut == nil
-                                                   && pendingTakeOver == nil ? l10n.s.shortcutNone : nil,
-                                               clearAction: role.supportsClearing ? clear : nil,
-                                               notCapturedAction: { errorText = l10n.s.shortcutNotCaptured },
-                                               recordingChanged: { recording in
-                                                   isRecording = recording
-                                                   if recording {
-                                                       errorText = nil
-                                                       pendingTakeOver = nil
-                                                   }
-                                               },
-                                               invalidAction: {
-                                                   errorText = l10n.s.shortcutInvalid
-                                               },
-                                               captureAction: save)
-                            .frame(width: 108)
-                            .disabled(!isEnabled)
-                        if role.supportsClearing {
-                            Button(action: clear) {
-                                Image(systemName: "xmark.circle.fill")
-                                    .symbolRenderingMode(.hierarchical)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(!isEnabled || assignedShortcut == nil)
-                            .help(l10n.s.shortcutClear)
-                            .accessibilityLabel(l10n.s.shortcutClear)
-                        } else if reservesClearButtonSpace {
-                            // Rows beside it have a clear button here; keep the
-                            // recorders in one column.
-                            Image(systemName: "xmark.circle.fill")
-                                .hidden()
-                                .accessibilityHidden(true)
-                        }
-                        Button(l10n.s.shortcutReset, action: reset)
-                        .disabled(!isEnabled || (assignedShortcut == role.defaultShortcut))
-                    }
-                    if let alternative = superKeyAlternative {
-                        Text(String(format: FeatureStrings.shortcuts(l10n.language)
-                            .superKeyAlternativeFormat, alternative))
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .accessibilityLabel(alternative)
-                    }
+            if showsLabel {
+                HStack(alignment: .top, spacing: 8) {
+                    ShortcutRowLabel(title: label ?? l10n.s.shelfHotkeyLabel,
+                                     symbolName: symbolName,
+                                     contextLabel: contextLabel,
+                                     statusText: statusText,
+                                     statusIsActive: statusIsActive)
+                    Spacer()
+                    controls
                 }
+            } else {
+                controls
             }
 
             if let errorText {
@@ -439,6 +397,61 @@ struct ShortcutPreferenceRow: View {
             }
         }
         .onChange(of: l10n.language) { _, _ in errorText = nil }
+    }
+
+    /// The recorder, clear and reset controls. Split out so a row that already
+    /// names the action can omit the duplicate "Shortcut" label.
+    private var controls: some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            HStack(spacing: 8) {
+                ShortcutRecorderButton(shortcut: pendingTakeOver ?? shortcut,
+                                       isEnabled: isEnabled,
+                                       waitingTitle: l10n.s.shortcutPressKeys,
+                                       emptyTitle: role.supportsClearing && assignedShortcut == nil
+                                           && pendingTakeOver == nil ? l10n.s.shortcutNone : nil,
+                                       clearAction: role.supportsClearing ? clear : nil,
+                                       notCapturedAction: { errorText = l10n.s.shortcutNotCaptured },
+                                       recordingChanged: { recording in
+                                           isRecording = recording
+                                           if recording {
+                                               errorText = nil
+                                               pendingTakeOver = nil
+                                           }
+                                       },
+                                       invalidAction: {
+                                           errorText = l10n.s.shortcutInvalid
+                                       },
+                                       captureAction: save)
+                    .frame(width: 108)
+                    .disabled(!isEnabled)
+                if role.supportsClearing {
+                    Button(action: clear) {
+                        Image(systemName: "xmark.circle.fill")
+                            .symbolRenderingMode(.hierarchical)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!isEnabled || assignedShortcut == nil)
+                    .help(l10n.s.shortcutClear)
+                    .accessibilityLabel(l10n.s.shortcutClear)
+                } else if reservesClearButtonSpace {
+                    // Rows beside it have a clear button here; keep the
+                    // recorders in one column.
+                    Image(systemName: "xmark.circle.fill")
+                        .hidden()
+                        .accessibilityHidden(true)
+                }
+                Button(l10n.s.shortcutReset, action: reset)
+                    .disabled(!isEnabled || (assignedShortcut == role.defaultShortcut))
+            }
+            if let alternative = superKeyAlternative {
+                Text(String(format: FeatureStrings.shortcuts(l10n.language)
+                    .superKeyAlternativeFormat, alternative))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(alternative)
+            }
+        }
     }
 
     private var shortcut: GlobalShortcut {

@@ -9,6 +9,29 @@ import SwiftUI
 struct NextCapApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @Environment(\.openWindow) private var openWindow
+    // The status menu is rebuilt when the language changes, so language picks
+    // in Settings apply without relaunching.
+    @ObservedObject private var l10n = L10n.shared
+    @AppStorage(DefaultsKey.screenshotShortcut)
+    private var captureShortcutRaw = GlobalShortcut.screenshotDefault.storageValue
+    @AppStorage(DefaultsKey.screenshotShortcutEnabled)
+    private var captureShortcutEnabled = false
+    @AppStorage(DefaultsKey.screenshotRepeatRegionShortcut)
+    private var repeatRegionShortcutRaw = GlobalShortcut.screenshotRepeatRegionDefault.storageValue
+    @AppStorage(DefaultsKey.screenshotRepeatRegionShortcutEnabled)
+    private var repeatRegionShortcutEnabled = false
+    @AppStorage(DefaultsKey.screenshotScrollingShortcut)
+    private var scrollingShortcutRaw = GlobalShortcut.screenshotScrollingDefault.storageValue
+    @AppStorage(DefaultsKey.screenshotScrollingShortcutEnabled)
+    private var scrollingShortcutEnabled = false
+    @AppStorage(DefaultsKey.recorderShortcut)
+    private var recorderShortcutRaw = GlobalShortcut.screenRecorderDefault.storageValue
+    @AppStorage(DefaultsKey.recorderShortcutEnabled)
+    private var recorderShortcutEnabled = false
+    @AppStorage(DefaultsKey.recentCapturesShortcut)
+    private var recentCapturesShortcutRaw = GlobalShortcut.recentCapturesDefault.storageValue
+    @AppStorage(DefaultsKey.recentCapturesShortcutEnabled)
+    private var recentCapturesShortcutEnabled = false
 
     var body: some Scene {
         let general = L10n.shared.s
@@ -20,6 +43,9 @@ struct NextCapApp: App {
             Button(strings.captureButton) {
                 ScreenCaptureService.shared.capture(initial: .screenshot)
             }
+            .menuShortcut(raw: captureShortcutRaw,
+                          enabled: captureShortcutEnabled,
+                          fallback: .screenshotDefault)
 
             // 有上次选区时按该区域直接出图并打开就地编辑器（胶囊工具条），
             // 不再多一步调框；没有记录时退化成一次普通截屏。
@@ -27,18 +53,30 @@ struct NextCapApp: App {
             Button(strings.repeatLastRegion) {
                 ScreenCaptureService.shared.capture(initial: .screenshot, repeatLastRegion: true)
             }
+            .menuShortcut(raw: repeatRegionShortcutRaw,
+                          enabled: repeatRegionShortcutEnabled,
+                          fallback: .screenshotRepeatRegionDefault)
 
             Button(strings.scrollingCaptureTitle) {
                 ScreenCaptureService.shared.capture(initial: .scrolling)
             }
+            .menuShortcut(raw: scrollingShortcutRaw,
+                          enabled: scrollingShortcutEnabled,
+                          fallback: .screenshotScrollingDefault)
 
             Button(recorder.pageTitle) {
                 ScreenRecorderService.shared.toggle()
             }
+            .menuShortcut(raw: recorderShortcutRaw,
+                          enabled: recorderShortcutEnabled,
+                          fallback: .screenRecorderDefault)
 
             Button(recent.title) {
                 RecentCaptureService.shared.showHistoryWindow()
             }
+            .menuShortcut(raw: recentCapturesShortcutRaw,
+                          enabled: recentCapturesShortcutEnabled,
+                          fallback: .recentCapturesDefault)
 
             Divider()
 
@@ -86,6 +124,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // with its default, not false.
         Defaults.register()
 
+        // The window appearance must be in place before the debug hooks can
+        // snapshot the settings window.
+        AppAppearance.applyStored()
+
         // A recording killed with the process leaves its take behind; nothing
         // owns it at launch.
         ScreenRecorderService.shared.pruneAbandonedTakes()
@@ -122,9 +164,63 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func syncAll() {
+        AppAppearance.applyStored()
         Permissions.shared.refresh()
         ScreenCaptureService.shared.syncWithPreferences()
         ScreenshotService.shared.syncWithPreferences()
         RecentCaptureService.shared.syncWithPreferences()
+    }
+}
+
+private extension View {
+    /// Menu items name the combination their shortcut field holds, but only
+    /// while that row is on: a switched-off shortcut is not a promise the menu
+    /// can keep. Key equivalents here belong to the status menu, so they only
+    /// act while the menu is open — the Carbon hotkey remains the live one.
+    @ViewBuilder
+    func menuShortcut(raw: String, enabled: Bool, fallback: GlobalShortcut) -> some View {
+        let shortcut = GlobalShortcut(storageValue: raw) ?? fallback
+        if enabled, let key = shortcut.menuKeyEquivalent {
+            keyboardShortcut(key, modifiers: shortcut.menuEventModifiers)
+        } else {
+            self
+        }
+    }
+}
+
+extension GlobalShortcut {
+    /// The form a menu key equivalent can carry. Keys without a printable cap
+    /// are left off rather than guessed at: a wrong hint is worse than none.
+    var menuKeyEquivalent: KeyEquivalent? {
+        switch keyCaps.last {
+        case "Tab": return .tab
+        case "Space": return .space
+        case "Return": return .return
+        case "Esc": return .escape
+        case "←": return .leftArrow
+        case "→": return .rightArrow
+        case "↑": return .upArrow
+        case "↓": return .downArrow
+        case "⌫": return .delete
+        case "⌦": return .deleteForward
+        case "↖": return .home
+        case "↘": return .end
+        case "⇞": return .pageUp
+        case "⇟": return .pageDown
+        default:
+            guard let label = keyCaps.last?.lowercased(),
+                  label.count == 1, let character = label.first
+            else { return nil }
+            return KeyEquivalent(character)
+        }
+    }
+
+    var menuEventModifiers: EventModifiers {
+        var modifiers: EventModifiers = []
+        if self.modifiers.contains(.control) { modifiers.insert(.control) }
+        if self.modifiers.contains(.option) { modifiers.insert(.option) }
+        if self.modifiers.contains(.shift) { modifiers.insert(.shift) }
+        if self.modifiers.contains(.command) { modifiers.insert(.command) }
+        return modifiers
     }
 }
