@@ -86,6 +86,9 @@ enum EditorSelfTest {
         testAppChromeSettings()
         testShortcutSettingsCoverage()
         testRepeatLastRegion()
+        testAutomaticScrollTarget()
+        testScrollForwarding()
+        testRegionGuideBackdrop()
         testEyedropperColor()
         testRegionMoveMapping()
         testResultCardPlacement()
@@ -168,7 +171,8 @@ enum EditorSelfTest {
     private static func testShortcutSettingsCoverage() {
         let menuRoles: [GlobalShortcutRole] = [
             .screenshot, .screenshotRepeatRegion, .screenshotScrolling,
-            .screenRecorder, .recentCaptures,
+            .screenRecorder, .recentCaptures, .screenshotFullScreen,
+            .screenshotLastCapture, .screenshotClipboard,
         ]
         for role in menuRoles {
             check("S1 \(role.storageKey) 在可用快捷键清单内",
@@ -201,6 +205,10 @@ enum EditorSelfTest {
         check("S6c 无字符映射的按键不产生错误菜单提示",
               GlobalShortcut(keyCode: Int64(kVK_F1), modifiers: [.control])
                   .menuKeyEquivalent == nil)
+        check("S7 菜单项能显示整屏/最新/剪贴板的组合键",
+              GlobalShortcut.screenshotFullScreenDefault.menuKeyEquivalent == KeyEquivalent("3")
+                  && GlobalShortcut.screenshotLastCaptureDefault.menuKeyEquivalent == KeyEquivalent("e")
+                  && GlobalShortcut.screenshotClipboardDefault.menuKeyEquivalent == KeyEquivalent("p"))
     }
 
     /// 菜单「重复上次选区」一步出图沿用存下的视图矩形：经像素裁切再回到
@@ -219,6 +227,108 @@ enum EditorSelfTest {
                                                  screenFrame: screen)
         check("Q1 重复选区回到同一区域",
               anchor == CGRect(x: 120, y: 420, width: 640, height: 400))
+    }
+
+    /// 从就地编辑器重跑滚动截图时，编辑器窗口正压在选区中心；命中自身
+    /// 窗口必须越过它选中下层页面，否则自动滚动拿不到目标而整段失败。
+    private static func testAutomaticScrollTarget() {
+        let ownPID = Int32(ProcessInfo.processInfo.processIdentifier)
+        func info(id: UInt32, pid: Int32, rect: CGRect) -> [String: Any] {
+            [kCGWindowNumber as String: NSNumber(value: id),
+             kCGWindowOwnerPID as String: NSNumber(value: pid),
+             kCGWindowLayer as String: NSNumber(value: 0),
+             kCGWindowAlpha as String: NSNumber(value: 1),
+             kCGWindowBounds as String: ["X": rect.minX,
+                                         "Y": rect.minY,
+                                         "Width": rect.width,
+                                         "Height": rect.height]]
+        }
+        let own = info(id: 1, pid: ownPID, rect: CGRect(x: 0, y: 0, width: 1000, height: 800))
+        let target = info(id: 2, pid: 999, rect: CGRect(x: 100, y: 100, width: 600, height: 400))
+        let point = CGPoint(x: 300, y: 300)
+        check("SCT1 命中自身窗口时越过它找到下层页面",
+              ScreenshotAutomaticScroller.targetWindowID(
+                hit: 1, pickableIDs: [2], windows: [own, target],
+                point: point, ownProcessID: ownPID) == 2)
+        check("SCT2 命中的窗口可滚动时直接使用",
+              ScreenshotAutomaticScroller.targetWindowID(
+                hit: 2, pickableIDs: [2], windows: [own, target],
+                point: point, ownProcessID: ownPID) == 2)
+        check("SCT3 只有自身窗口时不误选",
+              ScreenshotAutomaticScroller.targetWindowID(
+                hit: 1, pickableIDs: [], windows: [own],
+                point: point, ownProcessID: ownPID) == nil)
+    }
+
+    /// 就地编辑器把 NextCap 留在前台时，目标页面收不到真实滚轮；选区内的
+    /// 滚轮要转投给目标进程，但目标已在前台或事件来自我们自己的合成滚动
+    /// 时不能再转，否则会双倍滚动或自激。
+    private static func testScrollForwarding() {
+        check("SF1 选区内的真实滚轮在目标非前台时转投",
+              ScrollingCaptureClickGuard.forwardsScroll(
+                isSynthetic: false, inRegion: true,
+                targetPID: 42, frontmostPID: 7))
+        check("SF2 目标已在前台时不转投",
+              !ScrollingCaptureClickGuard.forwardsScroll(
+                isSynthetic: false, inRegion: true,
+                targetPID: 42, frontmostPID: 42))
+        check("SF3 选区外的滚轮不转投",
+              !ScrollingCaptureClickGuard.forwardsScroll(
+                isSynthetic: false, inRegion: false,
+                targetPID: 42, frontmostPID: 7))
+        check("SF4 合成滚轮不再转投",
+              !ScrollingCaptureClickGuard.forwardsScroll(
+                isSynthetic: true, inRegion: true,
+                targetPID: 42, frontmostPID: 7))
+        check("SF5 没有目标窗口时不转投",
+              !ScrollingCaptureClickGuard.forwardsScroll(
+                isSynthetic: false, inRegion: true,
+                targetPID: nil, frontmostPID: 7))
+    }
+
+    /// A scrolling session from the inline editor carries the selection's
+    /// frozen still. The guide must keep that still outside the opening while
+    /// leaving the opening itself transparent to the live page.
+    private static func testRegionGuideBackdrop() {
+        let width = 200
+        let height = 150
+        let bounds = CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height))
+        guard let backdropContext = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+            let output = CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8,
+                bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else {
+            check("RG1 Guide 洞口透明且洞外保留冻结底图", false)
+            return
+        }
+        backdropContext.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
+        backdropContext.fill(bounds)
+        guard let backdrop = backdropContext.makeImage() else {
+            check("RG1 Guide 洞口透明且洞外保留冻结底图", false)
+            return
+        }
+        let view = CaptureRegionGuide.RegionGuideView(
+            frame: bounds,
+            selection: CGRect(x: 50, y: 40, width: 100, height: 80),
+            backdrop: backdrop)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: output, flipped: false)
+        view.draw(bounds)
+        NSGraphicsContext.restoreGraphicsState()
+        guard let data = output.data else {
+            check("RG1 Guide 洞口透明且洞外保留冻结底图", false)
+            return
+        }
+        let pixels = data.assumingMemoryBound(to: UInt8.self)
+        func alpha(x: Int, y: Int) -> UInt8 {
+            pixels[(y * width + x) * 4 + 3]
+        }
+        check("RG1 Guide 洞口透明且洞外保留冻结底图",
+              alpha(x: 100, y: 80) == 0 && alpha(x: 5, y: 5) == 255)
     }
 
     /// The frame slid over the same frozen screen: the new crop is the region

@@ -15,19 +15,81 @@ final class ScreenshotAutomaticScroller: ScreenshotScrollingCapture.AutomaticScr
 
     init?(region: RecorderSupport.Region, hideNextCapWindows: Bool,
           protectedWindowIDs: Set<CGWindowID>) {
+        guard let target = Self.targetWindow(
+            region: region,
+            hideNextCapWindows: hideNextCapWindows,
+            protectedWindowIDs: protectedWindowIDs) else { return nil }
+        windowID = target.id
+        processID = target.pid
+        bounds = target.bounds
+        point = target.point
+        step = Int32(min(160, max(1, region.anchorRect.height * 0.15)))
+    }
+
+    /// The page a scrolling capture should scroll. The inline editor re-runs a
+    /// scrolling capture while its own window still covers the region, so the
+    /// plain hit test lands on NextCap; look past our windows there. The same
+    /// target is activated by the caller so manual wheel events reach the page
+    /// even though the editor left NextCap frontmost.
+    static func targetWindow(region: RecorderSupport.Region,
+                             hideNextCapWindows: Bool,
+                             protectedWindowIDs: Set<CGWindowID>)
+        -> (id: CGWindowID, pid: pid_t, bounds: CGRect, point: CGPoint)? {
         guard let mainHeight = NSScreen.screens.first?.frame.maxY else { return nil }
         let point = CGPoint(x: region.anchorRect.midX, y: mainHeight - region.anchorRect.midY)
         let pickable = ScreenshotCaptureEngine.pickableWindows(
             hideNextCapWindows: hideNextCapWindows, protectedWindowIDs: protectedWindowIDs)
-        guard let id = WindowServerSupport.receivingWindow(at: point),
+        let hit = WindowServerSupport.receivingWindow(at: point)
+        let windows = WindowServerSupport.onScreenWindowInfo()
+        let targetID = targetWindowID(
+            hit: hit,
+            pickableIDs: Set(pickable.map(\.id)),
+            windows: windows,
+            point: point,
+            ownProcessID: Int32(ProcessInfo.processInfo.processIdentifier))
+        guard let id = targetID,
               region.windowID == nil || region.windowID == id,
               let target = pickable.first(where: { $0.id == id && $0.bounds.contains(point) }),
-              let pid = WindowServerSupport.ownerProcessID(ofWindowID: id) else { return nil }
-        windowID = id
-        processID = pid
-        bounds = target.bounds
-        self.point = point
-        step = Int32(min(160, max(1, region.anchorRect.height * 0.15)))
+              let pid = WindowServerSupport.ownerProcessID(ofWindowID: id)
+        else {
+            // #region debug-point A:target-miss
+            InlineScrollWheelDebug.report("ScreenshotAutomaticScroller.targetWindow", hypothesis: "A",
+                                          "target miss", data: [
+                "point": "\(point)", "hitID": hit as Any,
+                "targetID": targetID as Any,
+                "regionWindowID": region.windowID as Any,
+                "pickable": pickable.map { ["id": $0.id, "bounds": "\($0.bounds)"] },
+                "windowsAtPoint": InlineScrollWheelDebug.windows(at: point),
+                "frontmostPID": NSWorkspace.shared.frontmostApplication?.processIdentifier as Any])
+            // #endregion
+            return nil
+        }
+        // #region debug-point A:target-selected
+        InlineScrollWheelDebug.report("ScreenshotAutomaticScroller.targetWindow", hypothesis: "A",
+                                      "target selected", data: [
+            "point": "\(point)", "hitID": hit as Any, "targetID": id,
+            "targetPID": pid, "bounds": "\(target.bounds)",
+            "regionWindowID": region.windowID as Any,
+            "pickable": pickable.map { ["id": $0.id, "bounds": "\($0.bounds)"] },
+            "windowsAtPoint": InlineScrollWheelDebug.windows(at: point),
+            "frontmostPID": NSWorkspace.shared.frontmostApplication?.processIdentifier as Any])
+        // #endregion
+        return (id, pid, target.bounds, point)
+    }
+
+    /// The window the capture should scroll. The hit test wins when it lands
+    /// on a pickable window; otherwise scan past NextCap's own editor window.
+    static func targetWindowID(hit: CGWindowID?,
+                               pickableIDs: Set<CGWindowID>,
+                               windows: [[String: Any]],
+                               point: CGPoint,
+                               ownProcessID: pid_t) -> CGWindowID? {
+        if let hit, pickableIDs.contains(hit) { return hit }
+        return WindowServerSupport.windowCandidate(
+            in: windows,
+            at: point,
+            ownProcessID: ownProcessID,
+            pidIsEligible: { _ in true })?.windowID
     }
 
     func isCurrent() -> Bool {

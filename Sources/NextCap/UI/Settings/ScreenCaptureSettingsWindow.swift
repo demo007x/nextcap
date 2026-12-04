@@ -36,9 +36,6 @@ struct ScreenCaptureSettingsWindow: View {
                 SettingsSidebarRow(title: strings.settingsGeneralTitle, icon: "gearshape",
                                    color: Color(red: 0.58, green: 0.58, blue: 0.60),
                                    tab: .general, selection: $tab)
-                SettingsSidebarRow(title: strings.settingsAppTitle, icon: "macwindow",
-                                   color: Color(red: 0.20, green: 0.58, blue: 0.60),
-                                   tab: .app, selection: $tab)
                 SettingsSidebarRow(title: strings.settingsShortcutsTitle, icon: "command",
                                    color: Color(red: 0.17, green: 0.52, blue: 0.95),
                                    tab: .shortcuts, selection: $tab)
@@ -48,9 +45,13 @@ struct ScreenCaptureSettingsWindow: View {
                 SettingsSidebarRow(title: strings.toolShortcutsTitle, icon: "pencil.and.outline",
                                    color: Color(red: 0.46, green: 0.46, blue: 0.86),
                                    tab: .editor, selection: $tab)
+                SettingsSidebarRow(title: strings.settingsAppTitle, icon: "app.badge",
+                                   color: Color(red: 0.93, green: 0.56, blue: 0.20),
+                                   tab: .app, selection: $tab)
             }
             .listStyle(.sidebar)
             .scrollContentBackground(.hidden)
+            .contentMargins(.top, SettingsStyle.sidebarTopContentInset, for: .scrollContent)
             // The system's own sidebar material, so both appearances match the
             // Mac's Settings instead of a painted gray. The window is opaque,
             // so the material blends with the window background; the content
@@ -59,7 +60,7 @@ struct ScreenCaptureSettingsWindow: View {
             .navigationSplitViewColumnWidth(
                 min: SettingsStyle.sidebarWidth,
                 ideal: SettingsStyle.sidebarWidth,
-                max: SettingsStyle.sidebarWidth + SettingsStyle.sidebarSelectionInset)
+                max: SettingsStyle.sidebarWidth)
         } detail: {
             Group {
                 switch tab {
@@ -127,12 +128,12 @@ struct ScreenCaptureSettingsWindow: View {
                         RoundedRectangle(cornerRadius: SettingsStyle.sidebarSelectionRadius,
                                          style: .continuous)
                             .fill(Color.accentColor)
-                            .padding(.horizontal, -SettingsStyle.sidebarSelectionInset)
+                            .padding(.vertical, SettingsStyle.sidebarSelectionVerticalInset)
                     } else if isHovering {
                         RoundedRectangle(cornerRadius: SettingsStyle.sidebarSelectionRadius,
                                          style: .continuous)
                             .fill(.quaternary)
-                            .padding(.horizontal, -SettingsStyle.sidebarSelectionInset)
+                            .padding(.vertical, SettingsStyle.sidebarSelectionVerticalInset)
                     }
                 }
                 .contentShape(Rectangle())

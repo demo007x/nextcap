@@ -60,9 +60,6 @@ struct ScreenshotCaptureSettings: View {
     @AppStorage(DefaultsKey.screenshotToolShortcutsEnabled) private var toolShortcutsEnabled = true
     @AppStorage(DefaultsKey.screenshotCopyToClipboard) private var copyToClipboard = false
     @AppStorage(DefaultsKey.screenshotCopyImageOnly) private var copyImageOnly = false
-    @AppStorage(DefaultsKey.screenshotAddToShelf) private var addToShelf = false
-    @AppStorage(DefaultsKey.shelfEnabled) private var shelfEnabled = false
-    @AppStorage(AppFeature.shelf.availabilityKey) private var shelfAvailable = false
     @AppStorage(DefaultsKey.screenshotPreviewPosition) private var previewPositionRaw = ""
     @AppStorage(DefaultsKey.screenshotPreviewTakesFocus) private var previewTakesFocus = true
     @AppStorage(DefaultsKey.appearance) private var appearanceRaw = AppAppearance.system.rawValue
@@ -144,6 +141,7 @@ struct ScreenshotCaptureSettings: View {
                 SettingsRow {
                     // Applies to every entry — menu item, shortcut or button.
                     SettingsSwitch(title: strings.showCaptureMenu,
+                                   caption: strings.showCaptureMenuCaption,
                                    isOn: $showCaptureMenu)
                         .onChange(of: showCaptureMenu) { _, isOn in
                             ScreenCaptureTool.setShowsCaptureMenu(isOn)
@@ -353,49 +351,53 @@ struct ScreenshotCaptureSettings: View {
         Binding { login.isOn } set: { login.setEnabled($0) }
     }
 
-    /// The optional global hotkeys, in menu order: the five capture actions,
-    /// then the editor and history extras.
+    /// Two groups in the same order as the status menu: capture actions first,
+    /// then the actions that work on existing captures.
     private var shortcutsCard: some View {
-        SettingsCard {
-            shortcutGroup(title: strings.captureButton,
-                          enabled: $captureShortcutEnabled,
-                          failed: captureService.toolShortcutRegistrationFailures.contains(.screenshot),
-                          role: .screenshot)
-            SettingsSeparator()
-            shortcutGroup(title: strings.repeatLastRegion,
-                          enabled: $repeatRegionShortcutEnabled,
-                          failed: service.repeatRegionShortcutRegistrationFailed,
-                          role: .screenshotRepeatRegion)
-            SettingsSeparator()
-            shortcutGroup(title: strings.scrollingCaptureTitle,
-                          enabled: $scrollingShortcutEnabled,
-                          failed: captureService.toolShortcutRegistrationFailures.contains(.scrolling),
-                          role: .screenshotScrolling)
-            SettingsSeparator()
-            shortcutGroup(title: FeatureStrings.recorder(l10n.language).pageTitle,
-                          enabled: $recorderShortcutEnabled,
-                          failed: captureService.toolShortcutRegistrationFailures.contains(.recording),
-                          role: .screenRecorder)
-            SettingsSeparator()
-            shortcutGroup(title: FeatureStrings.recentCaptures(l10n.language).title,
-                          enabled: $recentCapturesShortcutEnabled,
-                          failed: recentCaptures.shortcutRegistrationFailed,
-                          role: .recentCaptures)
-            SettingsSeparator()
-            shortcutGroup(title: strings.fullScreenShortcutTitle,
-                          enabled: $fullScreenShortcutEnabled,
-                          failed: service.fullScreenShortcutRegistrationFailed,
-                          role: .screenshotFullScreen)
-            SettingsSeparator()
-            shortcutGroup(title: strings.editLastCapture,
-                          enabled: $lastCaptureShortcutEnabled,
-                          failed: service.lastCaptureShortcutRegistrationFailed,
-                          role: .screenshotLastCapture)
-            SettingsSeparator()
-            shortcutGroup(title: strings.editClipboardImage,
-                          enabled: $clipboardShortcutEnabled,
-                          failed: service.clipboardShortcutRegistrationFailed,
-                          role: .screenshotClipboard)
+        VStack(alignment: .leading, spacing: SettingsStyle.sectionSpacing) {
+            SettingsCard {
+                shortcutGroup(title: strings.captureButton,
+                              enabled: $captureShortcutEnabled,
+                              failed: captureService.toolShortcutRegistrationFailures.contains(.screenshot),
+                              role: .screenshot)
+                SettingsSeparator()
+                shortcutGroup(title: strings.repeatLastRegion,
+                              enabled: $repeatRegionShortcutEnabled,
+                              failed: service.repeatRegionShortcutRegistrationFailed,
+                              role: .screenshotRepeatRegion)
+                SettingsSeparator()
+                shortcutGroup(title: strings.scrollingCaptureTitle,
+                              enabled: $scrollingShortcutEnabled,
+                              failed: captureService.toolShortcutRegistrationFailures.contains(.scrolling),
+                              role: .screenshotScrolling)
+                SettingsSeparator()
+                shortcutGroup(title: FeatureStrings.recorder(l10n.language).pageTitle,
+                              enabled: $recorderShortcutEnabled,
+                              failed: captureService.toolShortcutRegistrationFailures.contains(.recording),
+                              role: .screenRecorder)
+                SettingsSeparator()
+                shortcutGroup(title: strings.fullScreenShortcutTitle,
+                              enabled: $fullScreenShortcutEnabled,
+                              failed: service.fullScreenShortcutRegistrationFailed,
+                              role: .screenshotFullScreen)
+            }
+
+            SettingsCard {
+                shortcutGroup(title: FeatureStrings.recentCaptures(l10n.language).title,
+                              enabled: $recentCapturesShortcutEnabled,
+                              failed: recentCaptures.shortcutRegistrationFailed,
+                              role: .recentCaptures)
+                SettingsSeparator()
+                shortcutGroup(title: strings.editLastCapture,
+                              enabled: $lastCaptureShortcutEnabled,
+                              failed: service.lastCaptureShortcutRegistrationFailed,
+                              role: .screenshotLastCapture)
+                SettingsSeparator()
+                shortcutGroup(title: strings.editClipboardImage,
+                              enabled: $clipboardShortcutEnabled,
+                              failed: service.clipboardShortcutRegistrationFailed,
+                              role: .screenshotClipboard)
+            }
         }
     }
 
@@ -500,13 +502,6 @@ struct ScreenshotCaptureSettings: View {
 
             SettingsCard {
                 SettingsRow {
-                    SettingsSwitch(title: strings.addToShelfToggle,
-                                   caption: strings.addToShelfCaption,
-                                   isOn: addToShelfBinding)
-                        .disabled(!shelfIsOn)
-                }
-                SettingsSeparator()
-                SettingsRow {
                     SettingsSwitch(title: strings.downscaleToggle,
                                    caption: strings.downscaleCaption,
                                    isOn: $downscale)
@@ -523,21 +518,6 @@ struct ScreenshotCaptureSettings: View {
                                             shortcutsEnabled: $toolShortcutsEnabled,
                                             showsTitle: false)
             }
-        }
-    }
-
-    /// The after-capture action can copy too, so the toggle reads on while
-    private var shelfIsOn: Bool {
-        shelfEnabled && shelfAvailable
-    }
-
-    /// Reads off while the shelf is off, since no capture reaches it then.
-    /// The choice itself is kept for when the shelf comes back.
-    private var addToShelfBinding: Binding<Bool> {
-        Binding {
-            addToShelf && shelfIsOn
-        } set: { isOn in
-            addToShelf = isOn
         }
     }
 

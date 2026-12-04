@@ -32,6 +32,18 @@ struct NextCapApp: App {
     private var recentCapturesShortcutRaw = GlobalShortcut.recentCapturesDefault.storageValue
     @AppStorage(DefaultsKey.recentCapturesShortcutEnabled)
     private var recentCapturesShortcutEnabled = false
+    @AppStorage(DefaultsKey.screenshotFullScreenShortcut)
+    private var fullScreenShortcutRaw = GlobalShortcut.screenshotFullScreenDefault.storageValue
+    @AppStorage(DefaultsKey.screenshotFullScreenShortcutEnabled)
+    private var fullScreenShortcutEnabled = false
+    @AppStorage(DefaultsKey.screenshotLastCaptureShortcut)
+    private var lastCaptureShortcutRaw = GlobalShortcut.screenshotLastCaptureDefault.storageValue
+    @AppStorage(DefaultsKey.screenshotLastCaptureShortcutEnabled)
+    private var lastCaptureShortcutEnabled = false
+    @AppStorage(DefaultsKey.screenshotClipboardShortcut)
+    private var clipboardShortcutRaw = GlobalShortcut.screenshotClipboardDefault.storageValue
+    @AppStorage(DefaultsKey.screenshotClipboardShortcutEnabled)
+    private var clipboardShortcutEnabled = false
 
     var body: some Scene {
         let general = L10n.shared.s
@@ -71,12 +83,35 @@ struct NextCapApp: App {
                           enabled: recorderShortcutEnabled,
                           fallback: .screenRecorderDefault)
 
+            Button(strings.fullScreenShortcutTitle) {
+                ScreenshotService.shared.captureFullScreen()
+            }
+            .menuShortcut(raw: fullScreenShortcutRaw,
+                          enabled: fullScreenShortcutEnabled,
+                          fallback: .screenshotFullScreenDefault)
+
+            Divider()
+
             Button(recent.title) {
                 RecentCaptureService.shared.showHistoryWindow()
             }
             .menuShortcut(raw: recentCapturesShortcutRaw,
                           enabled: recentCapturesShortcutEnabled,
                           fallback: .recentCapturesDefault)
+
+            Button(strings.editLastCapture) {
+                ScreenshotService.shared.openLastCapture()
+            }
+            .menuShortcut(raw: lastCaptureShortcutRaw,
+                          enabled: lastCaptureShortcutEnabled,
+                          fallback: .screenshotLastCaptureDefault)
+
+            Button(strings.editClipboardImage) {
+                ScreenshotService.shared.openClipboardImage()
+            }
+            .menuShortcut(raw: clipboardShortcutRaw,
+                          enabled: clipboardShortcutEnabled,
+                          fallback: .screenshotClipboardDefault)
 
             Divider()
 

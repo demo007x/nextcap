@@ -64,7 +64,7 @@ final class CaptureRegionGuide {
         panel = nil
     }
 
-    private final class RegionGuideView: NSView {
+    final class RegionGuideView: NSView {
         private let selection: CGRect
         private let backdrop: CGImage?
 
@@ -94,6 +94,15 @@ final class CaptureRegionGuide {
                               cornerWidth: chrome.cornerRadius,
                               cornerHeight: chrome.cornerRadius,
                               transform: nil)
+            // The backdrop covers the whole view, so dimming only outside the
+            // hole would leave its frozen pixels painted inside the opening.
+            // Clear the rounded hole itself to reveal the live page beneath.
+            context.saveGState()
+            context.beginPath()
+            context.addPath(hole)
+            context.setBlendMode(.clear)
+            context.fillPath()
+            context.restoreGState()
             context.beginPath()
             context.addRect(bounds)
             context.addPath(hole)

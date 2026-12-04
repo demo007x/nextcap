@@ -48,7 +48,8 @@ enum SettingsStyle {
     static let sidebarGlyphSize: CGFloat = 12
     static let sidebarIconCornerRadius: CGFloat = 5
     static let sidebarSelectionRadius: CGFloat = 8
-    static let sidebarSelectionInset: CGFloat = 6
+    static let sidebarSelectionVerticalInset: CGFloat = 1
+    static let sidebarTopContentInset: CGFloat = 4
 
     /// Light: the near-white card the Mac's Settings draws on its white page.
     /// Dark: the lifted gray card on the near-black page.
