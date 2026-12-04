@@ -1,3 +1,30 @@
+## v0.1.1
+
+### Added
+
+- A configurable shortcut for every capture action: capture, repeat last region, scrolling capture, screen recording, and the latest capture
+- A global shortcut for repeating the last region, defaulting to ⌃⌥⌘R and falling back to a normal capture when nothing was saved yet
+- The menu now covers all eight capture actions, and each one shows its current shortcut
+- The capture mode chooser can be shown for every entry point, not only for shortcuts
+- A new App pane for appearance (system / light / dark), interface language including following the system, and launch at login
+- A permissions card that reports screen-recording and accessibility access, with request buttons and links to System Settings
+
+### Changed
+
+- Settings were reorganized into focused panes: capture behavior, shortcuts, saving, editor tools, and app options
+- Shortcut and menu actions share short labels and are grouped as Capture and Edit & History
+- Each shortcut is one row — title, recorder, reset, and switch — without a repeated "Shortcut" label
+- The General pane's collapsed options are split into magnifier and preview cards with aligned controls
+- Save options are explained once per setting instead of repeating the full marker table
+- The latest screenshot is always kept, so "Edit last capture" no longer depends on its shortcut being enabled
+- The recording preview timeline shows only the end time
+- The Settings sidebar footer shows the app icon, name, and version
+
+### Fixed
+
+- Removed the "Add to shelf" switch from the save pane; it was always unavailable and could never be turned on
+- Scrolling capture started from the inline editor now scrolls the page under the selection and shows the live page inside it instead of a frozen frame
+
 ## v0.1.0
 
 ### Added
