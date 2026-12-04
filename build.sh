@@ -46,7 +46,27 @@ bin_dir=$(swift build --show-bin-path "${sdk_args[@]}" "${archs[@]}" "$@" 2>/dev
     || bin_dir=".build/$config"
 product="$bin_dir/NextCap"
 
-if ! swift build "${sdk_args[@]}" "${archs[@]}" "$@"; then
+# A bare executable carries no Info.plist, so Bundle.main reports no version
+# and the settings sidebar would show only the app's name. Embed one derived
+# from the latest tag — the same single source packaging uses — so a
+# development build reports the version it was made from.
+embedded_plist="$PWD/.build/NextCap-embedded-Info.plist"
+mkdir -p .build
+version=$(git describe --tags --abbrev=0 2>/dev/null || true)
+version="${version#v}"
+{
+    print -- '<?xml version="1.0" encoding="UTF-8"?>'
+    print -- '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
+    print -- '<plist version="1.0"><dict>'
+    print -- '    <key>CFBundleName</key><string>NextCap</string>'
+    if [[ -n "$version" ]]; then
+        print -- "    <key>CFBundleShortVersionString</key><string>$version</string>"
+    fi
+    print -- '</dict></plist>'
+} > "$embedded_plist"
+embedded_args=(-Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$embedded_plist")
+
+if ! swift build "${sdk_args[@]}" "${archs[@]}" "${embedded_args[@]}" "$@"; then
     linked=$(stat -f '%Sm' -t '%Y-%m-%d %H:%M:%S' "$product" 2>/dev/null || echo 'never')
     print -u2 -- "✗ BUILD FAILED: ${product} was not updated (last linked ${linked})"
     exit 1
@@ -58,6 +78,11 @@ if [[ ! -f "$product" ]]; then
 fi
 slices=$(lipo -archs "$product" 2>/dev/null | tr ' ' '+')
 print -- "✓ built ${product}  $(stat -f '%Sm' -t '%Y-%m-%d %H:%M:%S' "$product")  $(stat -f '%z' "$product") bytes  [${slices:-unknown}]"
+
+# A bare executable has no bundle to carry the app's icon, so the settings
+# footer would show the generic tool glyph. Copy the checked-in art beside the
+# binary, where Bundle.main resolves it; packaging ships its own copy.
+cp Resources/NextCap.icns "$(dirname "$product")/"
 
 # A source newer than the binary means it was not relinked: nothing changed
 # (harmless), or a file is not part of the target (not harmless). Check before

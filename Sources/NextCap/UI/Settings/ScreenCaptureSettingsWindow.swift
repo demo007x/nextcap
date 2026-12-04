@@ -52,6 +52,10 @@ struct ScreenCaptureSettingsWindow: View {
             .listStyle(.sidebar)
             .scrollContentBackground(.hidden)
             .contentMargins(.top, SettingsStyle.sidebarTopContentInset, for: .scrollContent)
+            // The sidebar's few rows leave a tall column of nothing under them;
+            // a pinned app and version closes the column instead of the eye
+            // running into empty material.
+            .safeAreaInset(edge: .bottom, spacing: 0) { sidebarFooter }
             // The system's own sidebar material, so both appearances match the
             // Mac's Settings instead of a painted gray. The window is opaque,
             // so the material blends with the window background; the content
@@ -80,6 +84,55 @@ struct ScreenCaptureSettingsWindow: View {
 
     private var strings: ScreenshotFeatureStrings {
         FeatureStrings.screenshot(l10n.language)
+    }
+
+    /// Pins the app's identity to the sidebar's bottom. The version comes from
+    /// the Info.plist packaging writes, or the one `build.sh` embeds in a bare
+    /// development binary.
+    private var sidebarFooter: some View {
+        VStack(spacing: 0) {
+            Rectangle()
+                .fill(SettingsStyle.separator)
+                .frame(height: 1)
+            HStack(spacing: SettingsStyle.sidebarFooterSpacing) {
+                Image(nsImage: Self.appIcon)
+                    .resizable()
+                    .frame(width: SettingsStyle.sidebarFooterIconSize,
+                           height: SettingsStyle.sidebarFooterIconSize)
+                VStack(alignment: .leading, spacing: SettingsStyle.sidebarFooterLineSpacing) {
+                    Text(Self.appName)
+                        .font(.system(size: SettingsStyle.sidebarFooterFontSize, weight: .medium))
+                    if let version = Self.appVersion {
+                        Text(version)
+                            .font(.system(size: SettingsStyle.sidebarVersionFontSize).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, SettingsStyle.sidebarRowInset)
+            .padding(.vertical, SettingsStyle.sidebarFooterVerticalPadding)
+        }
+    }
+
+    private static var appName: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "NextCap"
+    }
+
+    /// The packaged app carries its icon in the bundle; a development binary
+    /// has none, so `build.sh` copies the same art next to it.
+    private static var appIcon: NSImage {
+        if let url = Bundle.main.url(forResource: "NextCap", withExtension: "icns"),
+           let image = NSImage(contentsOf: url) {
+            return image
+        }
+        return NSApplication.shared.applicationIconImage
+    }
+
+    private static var appVersion: String? {
+        guard let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+              !version.isEmpty else { return nil }
+        return version
     }
 
     /// Sidebar row in the System Settings style: an 18-pt colored tile with a
