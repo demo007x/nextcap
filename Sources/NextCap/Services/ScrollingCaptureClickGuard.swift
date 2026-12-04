@@ -24,14 +24,6 @@ final class ScrollingCaptureClickGuard {
     /// The region is in Cocoa (bottom-up) points; the events carry the
     /// window server's top-down display coordinates.
     func start(over region: CGRect, scrollTargetPID: pid_t?) {
-        // #region debug-point C:tap-start
-        InlineScrollWheelDebug.report("ScrollingCaptureClickGuard.start", hypothesis: "C",
-                                      "tap start requested", data: [
-            "accessibility": Permissions.shared.accessibility,
-            "screenAvailable": NSScreen.screens.first != nil,
-            "region": "\(region)", "targetPID": scrollTargetPID as Any,
-            "frontmostPID": NSWorkspace.shared.frontmostApplication?.processIdentifier as Any])
-        // #endregion
         guard tap == nil,
               Permissions.shared.accessibility,
               let main = NSScreen.screens.first
@@ -57,21 +49,7 @@ final class ScrollingCaptureClickGuard {
                 return guardObject.handle(type: type, event: event)
             },
             userInfo: Unmanaged.passUnretained(self).toOpaque())
-        else {
-            // #region debug-point C:tap-create-failed
-            InlineScrollWheelDebug.report("ScrollingCaptureClickGuard.start", hypothesis: "C",
-                                          "tap create failed", data: [
-                "targetPID": scrollTargetPID as Any,
-                "frontmostPID": NSWorkspace.shared.frontmostApplication?.processIdentifier as Any])
-            // #endregion
-            return
-        }
-        // #region debug-point C:tap-created
-        InlineScrollWheelDebug.report("ScrollingCaptureClickGuard.start", hypothesis: "C",
-                                      "tap created", data: [
-            "regionCG": "\(regionCG)", "targetPID": scrollTargetPID as Any,
-            "frontmostPID": NSWorkspace.shared.frontmostApplication?.processIdentifier as Any])
-        // #endregion
+        else { return }
         self.tap = tap
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         self.source = source
@@ -127,46 +105,18 @@ final class ScrollingCaptureClickGuard {
         let synthetic = event.getIntegerValueField(.eventSourceUserData)
             == ScrollWheelSupport.syntheticTag
         let inRegion = regionCG.contains(event.location)
-        let forwards = Self.forwardsScroll(isSynthetic: synthetic,
-                                           inRegion: inRegion,
-                                           targetPID: pid,
-                                           frontmostPID: frontmostPID)
-        // #region debug-point B:scroll-received
-        InlineScrollWheelDebug.report("ScrollingCaptureClickGuard.handleScroll", hypothesis: "B",
-                                      "scroll received", data: [
-            "location": "\(event.location)", "delta1": event.getIntegerValueField(.scrollWheelEventDeltaAxis1),
-            "delta2": event.getIntegerValueField(.scrollWheelEventDeltaAxis2),
-            "sourceTag": event.getIntegerValueField(.eventSourceUserData),
-            "sourcePID": event.getIntegerValueField(.eventSourceUnixProcessID),
-            "targetField": event.getIntegerValueField(.eventTargetUnixProcessID),
-            "targetPID": pid as Any, "frontmostPID": frontmostPID as Any,
-            "inRegion": inRegion, "synthetic": synthetic, "forwards": forwards,
-            "regionCG": "\(regionCG)", "windowsAtPoint": InlineScrollWheelDebug.windows(at: event.location)])
-        // #endregion
         guard let pid else { return pass }
         guard Self.forwardsScroll(isSynthetic: synthetic,
                                   inRegion: inRegion,
                                   targetPID: pid,
                                   frontmostPID: frontmostPID)
         else { return pass }
-        guard let copy = event.copy() else {
-            // #region debug-point C:scroll-copy-failed
-            InlineScrollWheelDebug.report("ScrollingCaptureClickGuard.handleScroll", hypothesis: "C",
-                                          "scroll copy failed", data: ["targetPID": pid])
-            // #endregion
-            return pass
-        }
+        guard let copy = event.copy() else { return pass }
         copy.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(pid))
         copy.setIntegerValueField(.eventSourceUserData,
                                   value: ScrollWheelSupport.syntheticTag)
         copy.setIntegerValueField(.eventSourceUnixProcessID,
                                   value: Int64(ProcessInfo.processInfo.processIdentifier))
-        // #region debug-point C:scroll-forward
-        InlineScrollWheelDebug.report("ScrollingCaptureClickGuard.handleScroll", hypothesis: "C",
-                                      "forwarding scroll", data: [
-            "location": "\(copy.location)", "targetPID": pid,
-            "sourcePID": copy.getIntegerValueField(.eventSourceUnixProcessID)])
-        // #endregion
         copy.post(tap: .cgSessionEventTap)
         // Consume the original so the page does not scroll twice when the
         // system also delivers it to the inactive window.

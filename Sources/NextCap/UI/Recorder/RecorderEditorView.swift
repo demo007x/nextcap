@@ -52,18 +52,12 @@ struct RecorderEditorView: View {
                                        minimumGap: 0.1)
                         .frame(height: 22)
                     HStack {
-                        Text(Self.time(model.trimStart))
                         Spacer()
                         Text(Self.time(model.trimEnd))
                     }
                     .font(.system(size: 10).monospacedDigit())
                     .foregroundStyle(.secondary)
                 }
-
-                Text(Self.time(model.selectedDuration))
-                    .font(.system(size: 11, weight: .medium).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .frame(width: 62, alignment: .trailing)
             }
 
             // Two rows on purpose: cramming the output size onto this row

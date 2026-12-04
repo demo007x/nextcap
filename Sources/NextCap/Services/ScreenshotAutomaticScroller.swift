@@ -51,29 +51,7 @@ final class ScreenshotAutomaticScroller: ScreenshotScrollingCapture.AutomaticScr
               region.windowID == nil || region.windowID == id,
               let target = pickable.first(where: { $0.id == id && $0.bounds.contains(point) }),
               let pid = WindowServerSupport.ownerProcessID(ofWindowID: id)
-        else {
-            // #region debug-point A:target-miss
-            InlineScrollWheelDebug.report("ScreenshotAutomaticScroller.targetWindow", hypothesis: "A",
-                                          "target miss", data: [
-                "point": "\(point)", "hitID": hit as Any,
-                "targetID": targetID as Any,
-                "regionWindowID": region.windowID as Any,
-                "pickable": pickable.map { ["id": $0.id, "bounds": "\($0.bounds)"] },
-                "windowsAtPoint": InlineScrollWheelDebug.windows(at: point),
-                "frontmostPID": NSWorkspace.shared.frontmostApplication?.processIdentifier as Any])
-            // #endregion
-            return nil
-        }
-        // #region debug-point A:target-selected
-        InlineScrollWheelDebug.report("ScreenshotAutomaticScroller.targetWindow", hypothesis: "A",
-                                      "target selected", data: [
-            "point": "\(point)", "hitID": hit as Any, "targetID": id,
-            "targetPID": pid, "bounds": "\(target.bounds)",
-            "regionWindowID": region.windowID as Any,
-            "pickable": pickable.map { ["id": $0.id, "bounds": "\($0.bounds)"] },
-            "windowsAtPoint": InlineScrollWheelDebug.windows(at: point),
-            "frontmostPID": NSWorkspace.shared.frontmostApplication?.processIdentifier as Any])
-        // #endregion
+        else { return nil }
         return (id, pid, target.bounds, point)
     }
 

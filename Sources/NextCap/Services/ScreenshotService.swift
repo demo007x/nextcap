@@ -301,17 +301,6 @@ final class ScreenshotService: ObservableObject {
             region: region,
             hideNextCapWindows: hideWindows,
             protectedWindowIDs: protectedWindowIDs)
-        // #region debug-point A:session-target
-        InlineScrollWheelDebug.report("ScreenshotService.captureScrolling", hypothesis: "A",
-                                      "session target resolved", data: [
-            "targetID": scrollTarget?.id as Any,
-            "targetPID": scrollTarget?.pid as Any,
-            "bounds": scrollTarget.map { "\($0.bounds)" } as Any,
-            "point": scrollTarget.map { "\($0.point)" } as Any,
-            "automatic": automatic,
-            "nextCapActive": NSApp.isActive,
-            "frontmostPID": NSWorkspace.shared.frontmostApplication?.processIdentifier as Any])
-        // #endregion
         let scroller = automatic ? ScreenshotAutomaticScroller(
             region: region, hideNextCapWindows: hideWindows, protectedWindowIDs: protectedWindowIDs) : nil
         if automatic, scroller == nil {
@@ -350,44 +339,14 @@ final class ScreenshotService: ObservableObject {
             avoiding: automatic ? CGPoint(x: region.anchorRect.midX, y: region.anchorRect.midY) : nil,
             onFinish: { finishSignal.request() },
             onCancel: { [weak self] in self?.scrollingTask?.cancel() })
-        // #region debug-point B:hud-shown
-        InlineScrollWheelDebug.report("ScreenshotService.captureScrolling", hypothesis: "B",
-                                      "scrolling HUD shown", data: [
-            "nextCapActive": NSApp.isActive,
-            "frontmostPID": NSWorkspace.shared.frontmostApplication?.processIdentifier as Any,
-            "windowsAtPoint": InlineScrollWheelDebug.windows(
-                at: CGPoint(x: region.anchorRect.midX,
-                            y: (NSScreen.screens.first?.frame.maxY ?? 0) - region.anchorRect.midY))])
-        // #endregion
         // A session re-run from the inline editor leaves NextCap frontmost.
         // Hand the page focus back after the editor closes; the wheel guard
         // above also forwards real wheel events if activation is refused.
         if let scrollTarget,
            let app = NSRunningApplication(processIdentifier: scrollTarget.pid) {
             DispatchQueue.main.async {
-                // #region debug-point B:activation-before
-                InlineScrollWheelDebug.report("ScreenshotService.captureScrolling", hypothesis: "B",
-                                              "before activation", data: [
-                    "targetPID": scrollTarget.pid, "nextCapActive": NSApp.isActive,
-                    "targetActive": app.isActive,
-                    "frontmostPID": NSWorkspace.shared.frontmostApplication?.processIdentifier as Any])
-                // #endregion
                 NSApp.yieldActivation(to: app)
-                // #region debug-point B:activation-yielded
-                InlineScrollWheelDebug.report("ScreenshotService.captureScrolling", hypothesis: "B",
-                                              "after yield activation", data: [
-                    "targetPID": scrollTarget.pid, "nextCapActive": NSApp.isActive,
-                    "targetActive": app.isActive,
-                    "frontmostPID": NSWorkspace.shared.frontmostApplication?.processIdentifier as Any])
-                // #endregion
                 app.activate(options: [])
-                // #region debug-point B:activation-after
-                InlineScrollWheelDebug.report("ScreenshotService.captureScrolling", hypothesis: "B",
-                                              "after target activation", data: [
-                    "targetPID": scrollTarget.pid, "nextCapActive": NSApp.isActive,
-                    "targetActive": app.isActive,
-                    "frontmostPID": NSWorkspace.shared.frontmostApplication?.processIdentifier as Any])
-                // #endregion
             }
         }
         // Read after the controls are on screen so their window is protected,
