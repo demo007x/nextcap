@@ -78,24 +78,28 @@ jobs:
           echo "----- release notes -----"
           cat "$RUNNER_TEMP/release-notes.md"
 
-      # 只有打 v* 标签才出安装包，普通 push / PR 不浪费 runner 分钟。
+      # 只有打 v* 标签才出安装包，普通 push / PR 不浪费 runner 分钟；
+      # 手动触发时也出 dmg，用于在发版前检查安装窗口的背景与图标位置。
       - name: Bundle .app
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         run: ./package.sh
 
       - name: Zip bundle
         if: startsWith(github.ref, 'refs/tags/v')
         run: ditto -c -k --keepParent .build/release/NextCap.app "NextCap-${GITHUB_REF_NAME}-universal.zip"
 
-      # 拖拽安装：dmg 里放 app 和 /Applications 软链，用户只需拖一下。
+      # 拖拽安装：带背景图与图标位置的 dmg。Finder 排版失败时脚本会退化为普通 dmg。
       - name: Build dmg
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          mkdir -p dist/dmg
-          cp -R .build/release/NextCap.app dist/dmg/
-          ln -s /Applications dist/dmg/Applications
-          hdiutil create -volname "NextCap ${GITHUB_REF_NAME}" -srcfolder dist/dmg -ov -format UDZO \
-            "NextCap-${GITHUB_REF_NAME}-universal.dmg"
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        run: ./dmg.sh
+
+      - name: Upload dmg (manual run)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: NextCap-dmg-${{ github.sha }}
+          path: NextCap-*-universal.dmg
+          if-no-files-found: error
 
       - name: Checksums
         if: startsWith(github.ref, 'refs/tags/v')
