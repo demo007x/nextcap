@@ -1,3 +1,15 @@
+## v0.1.2
+
+### Changed
+
+- The disk image opens as a branded drag-to-Applications window, with a background and larger arranged icons
+- One script builds the disk image with a fixed volume name, so the layout survives every rebuild
+- A manual workflow run produces the disk image for review before a release
+
+### Fixed
+
+- Disk image packaging falls back to a plain image when the artwork or Finder automation is unavailable instead of failing the build
+
 ## v0.1.1
 
 ### Added
