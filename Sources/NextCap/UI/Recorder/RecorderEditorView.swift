@@ -34,30 +34,34 @@ struct RecorderEditorView: View {
 
     private var controls: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                Button {
-                    model.togglePlayback()
-                } label: {
-                    Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 13, weight: .semibold))
-                        .frame(width: 22, height: 22)
-                }
-                .buttonStyle(.bordered)
-                .screenshotSafeHelp(model.isPlaying ? strings.stopButton : strings.startButton)
-
-                VStack(spacing: 3) {
-                    RecorderTrimSlider(start: $model.trimStart,
-                                       end: $model.trimEnd,
-                                       duration: max(model.duration, 0.1),
-                                       minimumGap: 0.1)
-                        .frame(height: 22)
-                    HStack {
-                        Spacer()
-                        Text(Self.time(model.trimEnd))
+            VStack(spacing: 8) {
+                HStack(spacing: 12) {
+                    Button {
+                        model.togglePlayback()
+                    } label: {
+                        Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .frame(width: 22, height: 22)
                     }
-                    .font(.system(size: 10).monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .buttonStyle(.bordered)
+                    .screenshotSafeHelp(model.isPlaying ? strings.stopButton : strings.startButton)
+
+                    Spacer(minLength: 12)
+
+                    // Where playback is, against the end of the chosen range.
+                    Text("\(Self.time(model.currentTime)) / \(Self.time(model.trimEnd))")
+                        .font(.system(size: 10).monospacedDigit())
+                        .foregroundStyle(.secondary)
                 }
+
+                // Full width so its ends line up with the controls below; the
+                // trim handles sit inside the track instead of overhanging it.
+                RecorderTrimSlider(start: $model.trimStart,
+                                   end: $model.trimEnd,
+                                   duration: max(model.duration, 0.1),
+                                   minimumGap: 0.1,
+                                   playhead: model.currentTime)
+                    .frame(height: 22)
             }
 
             // Two rows on purpose: cramming the output size onto this row
@@ -195,12 +199,36 @@ private struct RecorderPlayerView: NSViewRepresentable {
 }
 
 /// Two handles over one track: the chosen range is drawn in the accent color,
-/// and dragging outside either handle grabs the nearer one.
+/// the playback position as a thin line, and dragging outside either handle
+/// grabs the nearer one.
 struct RecorderTrimSlider: View {
     @Binding var start: Double
     @Binding var end: Double
     let duration: Double
     let minimumGap: Double
+    let playhead: Double
+
+    /// The handle circle's diameter, shared by the drawing and the track's
+    /// inset so the two ends of the bar stop overhanging the content edge.
+    static let handleDiameter: CGFloat = 14
+    static var handleRadius: CGFloat { handleDiameter / 2 }
+
+    /// Clamped to the track and inset by the handle radius.
+    static func playheadX(current: Double, duration: Double,
+                          width: CGFloat, inset: CGFloat) -> CGFloat {
+        guard width > 0, duration > 0, current.isFinite else { return inset }
+        let fraction = min(max(current / duration, 0), 1)
+        return inset + CGFloat(fraction) * max(0, width - inset * 2)
+    }
+
+    init(start: Binding<Double>, end: Binding<Double>, duration: Double,
+         minimumGap: Double, playhead: Double) {
+        _start = start
+        _end = end
+        self.duration = duration
+        self.minimumGap = minimumGap
+        self.playhead = playhead
+    }
 
     @State private var grabbed: Grabbed?
 
@@ -211,17 +239,27 @@ struct RecorderTrimSlider: View {
     var body: some View {
         GeometryReader { proxy in
             let width = max(1, proxy.size.width)
-            let startX = CGFloat(start / duration) * width
-            let endX = CGFloat(end / duration) * width
+            let inset = Self.handleRadius
+            let trackWidth = max(1, width - inset * 2)
+            let startX = inset + CGFloat(start / duration) * trackWidth
+            let endX = inset + CGFloat(end / duration) * trackWidth
+            let playX = Self.playheadX(current: playhead, duration: duration,
+                                       width: width, inset: inset)
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: 3)
                     .fill(Color.primary.opacity(0.10))
-                    .frame(height: 6)
+                    .frame(width: trackWidth, height: 6)
+                    .offset(x: inset)
                     .frame(maxHeight: .infinity, alignment: .center)
                 RoundedRectangle(cornerRadius: 3)
                     .fill(Color.accentColor)
                     .frame(width: max(0, endX - startX), height: 6)
                     .offset(x: startX)
+                    .frame(maxHeight: .infinity, alignment: .center)
+                RoundedRectangle(cornerRadius: 1)
+                    .fill(Color.primary.opacity(0.85))
+                    .frame(width: 2, height: 16)
+                    .offset(x: playX - 1)
                     .frame(maxHeight: .infinity, alignment: .center)
                 handle(at: startX, active: grabbed == .start)
                 handle(at: endX, active: grabbed == .end)
@@ -235,7 +273,8 @@ struct RecorderTrimSlider: View {
                         if grabbed == nil {
                             grabbed = abs(x - startX) <= abs(x - endX) ? .start : .end
                         }
-                        let time = Double(x / width) * duration
+                        let time = min(max(Double((x - inset) / trackWidth) * duration, 0),
+                                       duration)
                         switch grabbed {
                         case .start:
                             start = min(max(0, time), end - minimumGap)
@@ -254,8 +293,8 @@ struct RecorderTrimSlider: View {
         Circle()
             .fill(Color(nsColor: .controlBackgroundColor))
             .overlay(Circle().strokeBorder(Color.accentColor, lineWidth: 2))
-            .frame(width: 14, height: 14)
+            .frame(width: Self.handleDiameter, height: Self.handleDiameter)
             .shadow(color: .black.opacity(active ? 0.28 : 0.16), radius: active ? 3 : 1.5, y: 1)
-            .offset(x: x - 7)
+            .offset(x: x - Self.handleRadius)
     }
 }

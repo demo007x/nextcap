@@ -31,8 +31,14 @@ final class RecorderEditorModel: ObservableObject {
     private let strings: RecorderFeatureStrings
     private var boundary: Any?
     private var durationObserver: Any?
+    private var timeObserver: Any?
+    private var statusObservation: NSKeyValueObservation?
+    /// What the person asked for, which the loop boundary must honour even
+    /// while the player briefly reports itself paused at the take's end.
+    private var wantsPlayback = false
 
     @Published private(set) var duration: Double = 0
+    @Published private(set) var currentTime: Double = 0
     @Published var trimStart: Double = 0
     @Published var trimEnd: Double = 0
     /// Defaults to the clearest preset: a take smaller than it keeps its own
@@ -57,7 +63,30 @@ final class RecorderEditorModel: ObservableObject {
         self.onClose = onClose
         player = AVPlayer(url: takeURL)
         player.actionAtItemEnd = .pause
+        observePlayback()
         loadDuration()
+    }
+
+    /// The button follows the player instead of remembering its own state:
+    /// stopping at the take's end or a stalled item must flip it back.
+    private func observePlayback() {
+        // KVO does not promise a thread; hop explicitly before touching
+        // published state.
+        statusObservation = player.observe(\.timeControlStatus, options: [.new]) {
+            [weak self] player, _ in
+            let playing = player.timeControlStatus == .playing
+            Task { @MainActor in self?.isPlaying = playing }
+        }
+        timeObserver = player.addPeriodicTimeObserver(
+            forInterval: CMTime(seconds: 0.05, preferredTimescale: 600), queue: .main) {
+            [weak self] time in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let seconds = time.seconds
+                guard seconds.isFinite else { return }
+                self.currentTime = min(max(seconds, 0), self.duration)
+            }
+        }
     }
 
     var trimRange: CMTimeRange {
@@ -100,9 +129,9 @@ final class RecorderEditorModel: ObservableObject {
     // MARK: - Preview
 
     func togglePlayback() {
-        if isPlaying {
+        if wantsPlayback {
+            wantsPlayback = false
             player.pause()
-            isPlaying = false
             return
         }
         let current = player.currentTime().seconds
@@ -110,8 +139,8 @@ final class RecorderEditorModel: ObservableObject {
             player.seek(to: CMTime(seconds: trimStart, preferredTimescale: 600),
                         toleranceBefore: .zero, toleranceAfter: .zero) { _ in }
         }
+        wantsPlayback = true
         player.play()
-        isPlaying = true
     }
 
     /// Keeps the looping preview inside the picked range.
@@ -126,9 +155,11 @@ final class RecorderEditorModel: ObservableObject {
                                                   queue: .main) { [weak self] in
             // The observer fires on the main queue; hop no further.
             MainActor.assumeIsolated {
-                guard let self, self.isPlaying else { return }
+                guard let self, self.wantsPlayback else { return }
                 self.player.seek(to: CMTime(seconds: self.trimStart, preferredTimescale: 600),
-                                 toleranceBefore: .zero, toleranceAfter: .zero) { _ in }
+                                 toleranceBefore: .zero, toleranceAfter: .zero)
+                // Reaching the end pauses the item; the loop must resume.
+                self.player.play()
             }
         }
     }
@@ -196,8 +227,15 @@ final class RecorderEditorModel: ObservableObject {
     }
 
     func stopPreview() {
+        wantsPlayback = false
         player.pause()
         isPlaying = false
+        if let timeObserver {
+            player.removeTimeObserver(timeObserver)
+            self.timeObserver = nil
+        }
+        statusObservation?.invalidate()
+        statusObservation = nil
     }
 }
 

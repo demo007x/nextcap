@@ -96,6 +96,7 @@ enum EditorSelfTest {
         testInlineKeysAndExport()
         testWindowRules()
         testRecorderGIF()
+        testRecorderPlayhead()
         clipboard.restore()
         log("── 结果: \(failures == 0 ? "全部通过" : "\(failures) 项失败") ──")
         exit(failures == 0 ? 0 : 1)
@@ -914,6 +915,19 @@ enum EditorSelfTest {
               big == CGSize(width: 800, height: 534)
               && small == CGSize(width: 400, height: 300)
               && odd == CGSize(width: 400, height: 300))
+    }
+
+    /// The playhead must track playback inside a track that is inset by the
+    /// handle radius, so neither end of the bar overhangs the content edge.
+    private static func testRecorderPlayhead() {
+        let mid = RecorderTrimSlider.playheadX(current: 5, duration: 10,
+                                               width: 214, inset: 7)
+        let end = RecorderTrimSlider.playheadX(current: 99, duration: 10,
+                                               width: 214, inset: 7)
+        let begin = RecorderTrimSlider.playheadX(current: -3, duration: 10,
+                                                 width: 214, inset: 7)
+        check("RP1 播放头落在轨道内并按进度取值",
+              abs(mid - 107) < 0.01 && abs(end - 207) < 0.01 && abs(begin - 7) < 0.01)
     }
 
     private static func solidImage(size: CGSize, color: CGColor) -> CGImage? {
