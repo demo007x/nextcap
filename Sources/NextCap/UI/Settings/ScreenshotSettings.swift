@@ -22,21 +22,21 @@ struct ScreenshotCaptureSettings: View {
     @ObservedObject private var recentCaptures = RecentCaptureService.shared
     @ObservedObject private var login = LaunchAtLoginService.shared
     @AppStorage(DefaultsKey.screenshotShortcutEnabled)
-    private var captureShortcutEnabled = false
+    private var captureShortcutEnabled = true
     @AppStorage(DefaultsKey.screenshotRepeatRegionShortcutEnabled)
-    private var repeatRegionShortcutEnabled = false
+    private var repeatRegionShortcutEnabled = true
     @AppStorage(DefaultsKey.screenshotScrollingShortcutEnabled)
-    private var scrollingShortcutEnabled = false
+    private var scrollingShortcutEnabled = true
     @AppStorage(DefaultsKey.recorderShortcutEnabled)
-    private var recorderShortcutEnabled = false
+    private var recorderShortcutEnabled = true
     @AppStorage(DefaultsKey.recentCapturesShortcutEnabled)
-    private var recentCapturesShortcutEnabled = false
+    private var recentCapturesShortcutEnabled = true
     @AppStorage(DefaultsKey.screenshotFullScreenShortcutEnabled)
-    private var fullScreenShortcutEnabled = false
+    private var fullScreenShortcutEnabled = true
     @AppStorage(DefaultsKey.screenshotLastCaptureShortcutEnabled)
-    private var lastCaptureShortcutEnabled = false
+    private var lastCaptureShortcutEnabled = true
     @AppStorage(DefaultsKey.screenshotClipboardShortcutEnabled)
-    private var clipboardShortcutEnabled = false
+    private var clipboardShortcutEnabled = true
     @AppStorage(DefaultsKey.screenshotScrollingAutoScroll) private var autoScroll = false
     @AppStorage(DefaultsKey.screenshotFreeze) private var freeze = true
     @AppStorage(DefaultsKey.screenshotHideNextCapWindows) private var hideNextCapWindows = true
@@ -260,6 +260,23 @@ struct ScreenshotCaptureSettings: View {
         VStack(alignment: .leading, spacing: SettingsStyle.sectionSpacing) {
             appCard
             permissionsCard
+            repositoryCard
+        }
+    }
+
+    /// One always-present way to the source and issue tracker; the sidebar's
+    /// version line stays plain text so a stray click cannot leave the app.
+    private var repositoryCard: some View {
+        SettingsCard {
+            SettingsRow {
+                HStack(spacing: SettingsStyle.labelControlSpacing) {
+                    Text("GitHub")
+                    Spacer(minLength: SettingsStyle.labelControlSpacing)
+                    Link("demo007x/nextcap",
+                         destination: URL(string: "https://github.com/demo007x/nextcap")!)
+                        .controlSize(.small)
+                }
+            }
         }
     }
 

@@ -1032,7 +1032,9 @@ enum DefaultsKey {
 /// Settings toggle, whose on state lived in an `@AppStorage` initial value:
 /// `bool(forKey:)` answers false for a missing key. Without this table a fresh
 /// install silently ran with freeze, window highlight and the number-key tool
-/// shortcuts off. Upstream registers the same values.
+/// shortcuts off. The capture shortcuts ship on as well: the status menu only
+/// names a combination while its row is on, so a switched-off default left the
+/// menu looking as if nothing had a shortcut.
 enum Defaults {
     static let registeredDefaults: [String: Any] = [
         DefaultsKey.appearance: AppAppearance.system.rawValue,
@@ -1043,11 +1045,11 @@ enum Defaults {
         DefaultsKey.colorPickerShowCaptureMenuOnShortcut: true,
         DefaultsKey.liquidGlassEnabled: false,
         DefaultsKey.recentCapturesShortcut: GlobalShortcut.recentCapturesDefault.storageValue,
-        DefaultsKey.recentCapturesShortcutEnabled: false,
+        DefaultsKey.recentCapturesShortcutEnabled: true,
         DefaultsKey.recorderMicrophone: false,
         DefaultsKey.recorderCountdown: 3,
         DefaultsKey.recorderShortcut: GlobalShortcut.screenRecorderDefault.storageValue,
-        DefaultsKey.recorderShortcutEnabled: false,
+        DefaultsKey.recorderShortcutEnabled: true,
         DefaultsKey.recorderShowCaptureMenuOnShortcut: true,
         DefaultsKey.recorderSystemAudio: true,
         DefaultsKey.screenOCRDetectQRCodes: true,
@@ -1060,7 +1062,7 @@ enum Defaults {
         DefaultsKey.screenshotBackdropPresets: "[]",
         DefaultsKey.screenshotBackdropStyle: "",
         DefaultsKey.screenshotClipboardShortcut: GlobalShortcut.screenshotClipboardDefault.storageValue,
-        DefaultsKey.screenshotClipboardShortcutEnabled: false,
+        DefaultsKey.screenshotClipboardShortcutEnabled: true,
         DefaultsKey.screenshotCopyImageOnly: false,
         DefaultsKey.screenshotCopyToClipboard: false,
         DefaultsKey.screenshotDelay: 0,
@@ -1070,9 +1072,9 @@ enum Defaults {
         DefaultsKey.screenshotFileNumberStart: 1,
         DefaultsKey.screenshotFreeze: true,
         DefaultsKey.screenshotFullScreenShortcut: GlobalShortcut.screenshotFullScreenDefault.storageValue,
-        DefaultsKey.screenshotFullScreenShortcutEnabled: false,
+        DefaultsKey.screenshotFullScreenShortcutEnabled: true,
         DefaultsKey.screenshotRepeatRegionShortcut: GlobalShortcut.screenshotRepeatRegionDefault.storageValue,
-        DefaultsKey.screenshotRepeatRegionShortcutEnabled: false,
+        DefaultsKey.screenshotRepeatRegionShortcutEnabled: true,
         DefaultsKey.screenshotHideNextCapWindows: true,
         DefaultsKey.screenshotHighlightWindows: true,
         DefaultsKey.screenshotIncludePointer: false,
@@ -1081,7 +1083,7 @@ enum Defaults {
         DefaultsKey.screenshotLastBlurStyle: "pixelate",
         DefaultsKey.screenshotLastBlurTextOnly: false,
         DefaultsKey.screenshotLastCaptureShortcut: GlobalShortcut.screenshotLastCaptureDefault.storageValue,
-        DefaultsKey.screenshotLastCaptureShortcutEnabled: false,
+        DefaultsKey.screenshotLastCaptureShortcutEnabled: true,
         DefaultsKey.screenshotLastColor: "red",
         DefaultsKey.screenshotLastCustomColor: "",
         DefaultsKey.screenshotLastSticker: "check",
@@ -1099,10 +1101,10 @@ enum Defaults {
         DefaultsKey.screenshotSaveSubfolder: "",
         DefaultsKey.screenshotScrollingAutoScroll: false,
         DefaultsKey.screenshotScrollingShortcut: GlobalShortcut.screenshotScrollingDefault.storageValue,
-        DefaultsKey.screenshotScrollingShortcutEnabled: false,
+        DefaultsKey.screenshotScrollingShortcutEnabled: true,
         DefaultsKey.screenshotScrollingShowCaptureMenuOnShortcut: true,
         DefaultsKey.screenshotShortcut: GlobalShortcut.screenshotDefault.storageValue,
-        DefaultsKey.screenshotShortcutEnabled: false,
+        DefaultsKey.screenshotShortcutEnabled: true,
         DefaultsKey.screenshotShowCaptureMenuOnShortcut: true,
         DefaultsKey.screenshotSpotlightDim: Double(ScreenshotSupport.defaultSpotlightDim),
         DefaultsKey.screenshotToolOrder: ScreenshotSupport.Tool.defaultOrderStorage,

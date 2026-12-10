@@ -1610,11 +1610,9 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
     /// The region when a border drag began. Change events carry a total
     /// translation, so measuring from here keeps rounding out of the loop.
     private var inlineMoveStartRegion: CGRect?
-    /// True from the rim's mouse-down to its mouse-up. The canvas stops
-    /// drawing meanwhile: the window rides the pointer, and the old crop
-    /// travelling with it doubled up with the frozen still the mask's moving
-    /// hole revealed.
-    @Published private(set) var isMovingInlineRegion = false
+    /// True from the rim's mouse-down to its mouse-up, so a release can adopt
+    /// the pixels under the new frame exactly once.
+    private var isMovingInlineRegion = false
     /// The display the pinned region sits on, for a scrolling-capture re-run.
     private(set) var inlineDisplayID: CGDirectDisplayID?
     /// The frozen display image the selection dim showed, painted under the
@@ -1833,7 +1831,7 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
         host.view.layoutSubtreeIfNeeded()
         CATransaction.flush()
         window.animationBehavior = .none
-        finishShowing(window: window)
+        finishShowing(window: window, revealsBeforeActivation: true)
     }
 
     /// Re-runs the pinned region as a scrolling capture. The session's mask
@@ -2059,6 +2057,10 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
             // 松手时整屏闪一下。与框选面板出现前的同一道防御（见
             // ScreenshotSelectionController 的 present）。
             panel.contentView?.layoutSubtreeIfNeeded()
+            // 在窗口上屏之前把背衬填好：遮罩以 clear 底色出现，内容没画完的
+            // 头几帧会透出未压暗的实时桌面——框选面板撤走的同一瞬间，读作
+            // 松手时整屏闪一下。与框选面板出现前的同一道防御（见
+            // ScreenshotSelectionController 的 present）。
             panel.display()
             panel.animationBehavior = .none
             maskPanels.append(panel)
@@ -2077,11 +2079,20 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
     }
 
     /// Everything both presentations share once the window exists.
-    private func finishShowing(window: NSWindow) {
+    private func finishShowing(window: NSWindow, revealsBeforeActivation: Bool = false) {
         self.window = window
         installKeyMonitor()
-        NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
+        if revealsBeforeActivation {
+            // The strip is already painted: put it up first and take the
+            // ~100ms activation afterwards, so coming forward does not delay
+            // the reveal.
+            window.orderFrontRegardless()
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKey()
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+        }
         // Let the window appear before starting competing Vision workloads.
         DispatchQueue.main.async { [weak self] in
             guard let self, self.window?.isVisible == true else { return }

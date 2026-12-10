@@ -153,10 +153,6 @@ struct ScreenshotEditorView: View {
     private func inlineCanvas(width: CGFloat, height: CGFloat) -> some View {
         canvasArea
             .frame(width: width, height: height)
-            // 拖动边框时窗口跟着指针走，旧裁切图若还留在窗口里，会和遮罩新
-            // 洞口透出的冻结帧叠成两层（虚影）。藏起画布后洞内只剩那一张
-            // 冻结帧，选区的洞走看到的就是洞下真实像素。
-            .opacity(controller.isMovingInlineRegion ? 0 : 1)
             .overlay(
                 RoundedRectangle(cornerRadius: ScreenshotSupport.CaptureRegionChrome.cornerRadius,
                                  style: .continuous)

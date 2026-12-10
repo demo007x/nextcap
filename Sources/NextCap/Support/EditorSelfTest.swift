@@ -185,6 +185,11 @@ enum EditorSelfTest {
                       UserDefaults.standard.object(forKey: key) != nil)
             }
         }
+        check("S2c 菜单里的八个动作默认开启，菜单能显示组合键",
+              menuRoles.allSatisfy { role in
+                  role.requiredEnableKeys.allSatisfy { UserDefaults.standard.bool(forKey: $0) }
+                      && role.defaultShortcut.menuKeyEquivalent != nil
+              })
         let defaultsInUse = menuRoles.map(\.defaultShortcut)
         check("S3 快捷键行的默认组合互不重复",
               Set(defaultsInUse).count == defaultsInUse.count)
