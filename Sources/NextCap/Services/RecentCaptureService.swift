@@ -21,6 +21,9 @@ final class RecentCaptureService: NSObject, ObservableObject, NSWindowDelegate {
     /// 大图预览正在看的那一条（nil = 网格视图）。放服务层是为了让键盘
     /// 监视器知道当前在哪一层：预览里 Esc 只退预览、⏎ 拷贝这一张。
     @Published var previewingID: UUID?
+    /// +1 when the preview steps forward, -1 backward, 0 when it opens fresh.
+    /// The preview reads this to slide the new picture in from that side.
+    @Published var previewStepDirection = 0
     @Published private(set) var shortcutRegistrationFailed = false
 
     private let manager = FileManager.default
@@ -140,8 +143,10 @@ final class RecentCaptureService: NSObject, ObservableObject, NSWindowDelegate {
         panel.hidesOnDeactivate = false
         panel.isFloatingPanel = true
         panel.level = .floating
-        // 与就地工具条同一套浅色实体语言：半透明材质在深色系统外观下会糊底。
-        panel.appearance = NSAppearance(named: .aqua)
+        // The panel follows the app's appearance choice like every other
+        // window; a forced light appearance here ignored Settings → App.
+        // Its surfaces read `.windowBackgroundColor` / `.primary`, so both
+        // light and dark stay legible without a second palette.
         panel.titlebarAppearsTransparent = true
         panel.titleVisibility = .hidden
         panel.backgroundColor = .windowBackgroundColor
@@ -150,8 +155,12 @@ final class RecentCaptureService: NSObject, ObservableObject, NSWindowDelegate {
         panel.animationBehavior = .none
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         let host = NSHostingController(rootView: RecentCapturesWindowView())
-        host.sizingOptions = .preferredContentSize
+        // The view declares its own 700×660; letting the hosting controller
+        // derive a fitting size added the title bar on top of it and left that
+        // height as a bare window-background strip under the actions.
+        host.sizingOptions = []
         panel.contentViewController = host
+        panel.setContentSize(NSSize(width: 700, height: 660))
         panel.delegate = self
         self.panel = panel
         return panel
@@ -164,8 +173,7 @@ final class RecentCaptureService: NSObject, ObservableObject, NSWindowDelegate {
 
     private func position(_ panel: NSPanel, over anchor: NSWindow?) {
         panel.contentViewController?.view.layoutSubtreeIfNeeded()
-        let size = panel.contentViewController?.view.fittingSize
-            ?? NSSize(width: 468, height: 360)
+        let size = panel.frame.size
         let screen = anchor?.screen?.visibleFrame ?? NSScreen.pointerVisibleFrame
         let center = anchor.map { CGPoint(x: $0.frame.midX, y: $0.frame.midY) }
             ?? CGPoint(x: screen.midX, y: screen.midY)
@@ -181,7 +189,7 @@ final class RecentCaptureService: NSObject, ObservableObject, NSWindowDelegate {
     private func refreshPanelLayout() {
         guard let panel, panel.isVisible else { return }
         panel.contentViewController?.view.layoutSubtreeIfNeeded()
-        let size = panel.contentViewController?.view.fittingSize ?? panel.frame.size
+        let size = panel.frame.size
         let screen = panel.screen?.visibleFrame ?? NSScreen.pointerVisibleFrame
         var frame = panel.frame
         frame.origin.y = min(max(frame.maxY - size.height, screen.minY + 16),
@@ -326,6 +334,7 @@ final class RecentCaptureService: NSObject, ObservableObject, NSWindowDelegate {
               let index = entries.firstIndex(where: { $0.id == id }) else { return }
         let next = min(max(index + offset, 0), entries.count - 1)
         guard next != index else { return }
+        previewStepDirection = offset > 0 ? 1 : -1
         previewingID = entries[next].id
         selectedID = entries[next].id
     }

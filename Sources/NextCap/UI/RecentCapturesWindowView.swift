@@ -210,6 +210,7 @@ private struct RecentCaptureTileView: View {
         .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .onTapGesture {
             recent.selectedID = entry.id
+            recent.previewStepDirection = 0
             recent.previewingID = entry.id
         }
     }
@@ -224,6 +225,10 @@ private struct RecentCapturePreviewView: View {
     @ObservedObject private var recent = RecentCaptureService.shared
     @State private var shareAnchor = ShelfSharePickerAnchor.Anchor()
     @State private var fullImage: NSImage?
+    /// The entry the image in `fullImage` belongs to. Kept apart from
+    /// `entry.id` so the old picture can stay on screen while the next one
+    /// loads, then hand over through the slide.
+    @State private var shownID: UUID?
 
     var body: some View {
         let captureStrings = FeatureStrings.screenshot(l10n.language)
@@ -269,6 +274,8 @@ private struct RecentCapturePreviewView: View {
                             .aspectRatio(contentMode: .fit)
                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                             .shadow(color: .black.opacity(0.4), radius: 18, y: 8)
+                            .id(shownID ?? entry.id)
+                            .transition(stepTransition)
                     } else {
                         ProgressView()
                     }
@@ -282,6 +289,7 @@ private struct RecentCapturePreviewView: View {
                     .padding(.horizontal, 2)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .animation(.easeInOut(duration: 0.18), value: shownID)
 
                 actionBar
             }
@@ -291,8 +299,25 @@ private struct RecentCapturePreviewView: View {
             let loaded = await Task.detached(priority: .userInitiated) { [entry] in
                 RecentCaptureService.shared.fullImage(for: entry)
             }.value
-            fullImage = loaded
+            guard let loaded else {
+                fullImage = nil
+                return
+            }
+            withAnimation(.easeInOut(duration: 0.18)) {
+                fullImage = loaded
+                shownID = entry.id
+            }
         }
+    }
+
+    /// A quiet sideways hand-off: the incoming picture enters from the side
+    /// the step came from, the outgoing one leaves the other way.
+    private var stepTransition: AnyTransition {
+        let forward = recent.previewStepDirection >= 0
+        let slide: CGFloat = 20
+        return .asymmetric(
+            insertion: .offset(x: forward ? slide : -slide).combined(with: .opacity),
+            removal: .offset(x: forward ? -slide : slide).combined(with: .opacity))
     }
 
     /// 动作条：**优先把所有动作直接摆出来**，只有放不下才把低频动作收进 ⋯。

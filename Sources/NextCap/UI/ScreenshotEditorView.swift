@@ -1025,6 +1025,7 @@ struct ScreenshotEditorView: View {
                     NSCursor.crosshair.set()
                 } else {
                     updateHoverCursor(at: imagePoint(from: location, zoom: zoom),
+                                      zoom: zoom,
                                       pannable: isPannable(canvas: canvasSize, available: available))
                 }
             case .ended:
@@ -1323,7 +1324,17 @@ struct ScreenshotEditorView: View {
         canvas.width > available.width + 0.5 || canvas.height > available.height + 0.5
     }
 
-    private func updateHoverCursor(at point: CGPoint, pannable: Bool) {
+    private func updateHoverCursor(at point: CGPoint, zoom: CGFloat, pannable: Bool) {
+        // The border's grab band keeps the hand whatever tool is active: the
+        // press there moves the card, so a tool's crosshair would promise an
+        // interaction the edge does not have.
+        if !inlineDetached, inlineRegionSize != nil,
+           ScreenshotSupport.isOnInlineRim(point: point, imageSize: model.imageSize,
+                                           zoom: zoom,
+                                           rimWidth: RegionMoveBorderView.rimWidth) {
+            NSCursor.openHand.set()
+            return
+        }
         // The same rule a press follows: a spotlight region offers only its
         // handles and edge while its tool is active, and expanding the canvas
         // never moves a mark.
@@ -2207,12 +2218,9 @@ struct ScreenshotEditorView: View {
                 Button {
                     model.sticker = sticker
                 } label: {
-                    HStack {
-                        Text(sticker.glyph)
-                        if model.sticker == sticker {
-                            Image(systemName: "checkmark")
-                        }
-                    }
+                    // The current sticker already shows on the toolbar button;
+                    // a checkmark here repeats it and pushes the rows right.
+                    Text(sticker.glyph)
                 }
             }
         } label: {
@@ -2363,14 +2371,15 @@ struct ScreenshotEditorView: View {
         .accessibilityLabel(strings.strokeLabel)
     }
 
-    /// Smaller and larger buttons step through the presets; the menu jumps
-    /// straight to any of them.
+    /// Smaller and larger nudge by one point; the menu jumps straight to a
+    /// preset. A value reached by nudging joins the menu so its checkmark
+    /// never goes missing.
     private var textSizeControl: some View {
         HStack(spacing: 1) {
             textSizeStepButton(up: false)
             Menu {
                 Picker(strings.fontSizeLabel, selection: $model.textSize) {
-                    ForEach(ScreenshotSupport.textSizes, id: \.self) { size in
+                    ForEach(textSizeMenuSizes, id: \.self) { size in
                         Text("\(size) pt").tag(size)
                     }
                 }
@@ -2520,8 +2529,14 @@ struct ScreenshotEditorView: View {
                 set: { model.spotlightDimStrength = ScreenshotSupport.steppedSpotlightDim($0) })
     }
 
+    private var textSizeMenuSizes: [Int] {
+        let presets = ScreenshotSupport.textSizes
+        guard !presets.contains(model.textSize) else { return presets }
+        return (presets + [model.textSize]).sorted()
+    }
+
     private func textSizeStepButton(up: Bool) -> some View {
-        let next = ScreenshotSupport.steppedTextSize(from: model.textSize, up: up)
+        let next = ScreenshotSupport.nudgedTextSize(from: model.textSize, up: up)
         return Button {
             if let next { model.textSize = next }
         } label: {
@@ -2760,7 +2775,9 @@ extension ScreenshotSupport.Tool {
         case .ellipse: return "circle"
         case .freehand: return "scribble.variable"
         case .highlight: return "highlighter"
-        case .text: return "text.alignleft"
+        // textformat is a localizable symbol and turns into “格式” in Chinese;
+        // a drawn T stays a pictogram in every language.
+        case .text: return "t.square"
         case .sticker: return "face.smiling"
         case .counter: return "1.circle"
         case .pixelate: return "aqi.medium"

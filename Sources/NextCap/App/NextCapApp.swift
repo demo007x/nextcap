@@ -182,6 +182,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         syncAll()
 
+        // One quiet check a day; the App pane's update card owns the install.
+        // Delayed so launch work (hotkeys, permissions) finishes first.
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(5))
+            UpdateService.shared.autoCheckIfDue()
+        }
+
         // Re-register hotkeys and surface states whenever any preference the
         // capture workflow reads changes.
         defaultsObserver = NotificationCenter.default.addObserver(

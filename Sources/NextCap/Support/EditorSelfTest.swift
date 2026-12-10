@@ -93,6 +93,7 @@ enum EditorSelfTest {
         testRegionMoveMapping()
         testResultCardPlacement()
         testInlineLayout()
+        testTextSizeNudge()
         testInlineKeysAndExport()
         testWindowRules()
         testRecorderGIF()
@@ -190,6 +191,14 @@ enum EditorSelfTest {
                   role.requiredEnableKeys.allSatisfy { UserDefaults.standard.bool(forKey: $0) }
                       && role.defaultShortcut.menuKeyEquivalent != nil
               })
+        check("UP1 版本比较按数字段而不是字符串",
+              UpdateService.isNewer("0.1.10", than: "0.1.9")
+                  && !UpdateService.isNewer("0.1.0", than: "0.1.0")
+                  && UpdateService.isNewer("0.2", than: "0.1.9")
+                  && !UpdateService.isNewer("0.1", than: "0.1.0"))
+        check("UP2 发布 tag 去掉 v 前缀",
+              UpdateService.normalized("v0.1.2") == "0.1.2"
+                  && UpdateService.normalized("0.1.2") == "0.1.2")
         let defaultsInUse = menuRoles.map(\.defaultShortcut)
         check("S3 快捷键行的默认组合互不重复",
               Set(defaultsInUse).count == defaultsInUse.count)
@@ -215,6 +224,28 @@ enum EditorSelfTest {
               GlobalShortcut.screenshotFullScreenDefault.menuKeyEquivalent == KeyEquivalent("3")
                   && GlobalShortcut.screenshotLastCaptureDefault.menuKeyEquivalent == KeyEquivalent("e")
                   && GlobalShortcut.screenshotClipboardDefault.menuKeyEquivalent == KeyEquivalent("p"))
+        check("S8 录制导出可选 GIF 或 MP4",
+              RecorderOutput.gif.fileNameExtension == "gif"
+                  && RecorderOutput.gif.contentType == .gif
+                  && RecorderOutput.video.fileNameExtension == "mp4"
+                  && RecorderOutput.video.contentType == .mpeg4Movie
+                  && RecorderEditorModel.defaultOutput == .gif)
+    }
+
+    /// 字号加减是细调（±1 pt），菜单负责跳到预设档位；两者共用同一组
+    /// 上下限，否则按钮会把字号带出预设范围。
+    private static func testTextSizeNudge() {
+        check("TS1 加号每次加 1",
+              ScreenshotSupport.nudgedTextSize(from: 19, up: true) == 20)
+        check("TS2 减号每次减 1",
+              ScreenshotSupport.nudgedTextSize(from: 19, up: false) == 18)
+        check("TS3 到达上下限后按钮停用",
+              ScreenshotSupport.nudgedTextSize(from: 10, up: false) == nil
+                  && ScreenshotSupport.nudgedTextSize(from: 96, up: true) == nil)
+        check("TS4 预设档位保持不变",
+              ScreenshotSupport.textSizes.contains(19)
+                  && ScreenshotSupport.sanitizedTextSize(0) == ScreenshotSupport.defaultTextSize
+                  && ScreenshotSupport.sanitizedTextSize(999) == 96)
     }
 
     /// 菜单「重复上次选区」一步出图沿用存下的视图矩形：经像素裁切再回到
@@ -337,9 +368,9 @@ enum EditorSelfTest {
               alpha(x: 100, y: 80) == 0 && alpha(x: 5, y: 5) == 255)
     }
 
-    /// The frame slid over the same frozen screen: the new crop is the region
-    /// under it, and marks shift by the local difference between the two crop
-    /// origins so they stay on the content they were drawn over.
+    /// A frame that slid over the frozen screen keeps its size in pixels when
+    /// a scrolling or recording session re-runs it, and the mapping scales
+    /// with the display rather than using points.
     private static func testRegionMoveMapping() {
         let screen = CGRect(x: 0, y: 0, width: 1000, height: 800)
         let imageSize = CGSize(width: 2000, height: 1600)
@@ -353,25 +384,33 @@ enum EditorSelfTest {
         }
         let oldPixels = pixelRect(old)
         let newPixels = pixelRect(new)
-        let shift = CGSize(width: oldPixels.minX - newPixels.minX,
-                           height: oldPixels.minY - newPixels.minY)
-        check("Q5a 移动选区后裁切偏移按 2x 缩放",
+        check("Q5a 移动后的选区按 2x 缩放映射到像素",
               oldPixels.minX - newPixels.minX == -80
               && oldPixels.minY - newPixels.minY == 60)
-        // A content point inside both frames moves by the same amount the
-        // crop origins differ; that is what keeps marks on their content.
-        let sample = CGPoint(x: 150, y: 200)
-        let oldLocal = CGPoint(x: (sample.x - old.minX) * 2,
-                               y: (old.maxY - sample.y) * 2)
-        let newLocal = CGPoint(x: (sample.x - new.minX) * 2,
-                               y: (new.maxY - sample.y) * 2)
-        let contentShift = CGSize(width: newLocal.x - oldLocal.x,
-                                  height: newLocal.y - oldLocal.y)
-        check("Q5b 标注平移量与内容位移一致",
-              contentShift == shift
-              && contentShift == CGSize(width: -80, height: 60))
-        check("Q5c 移动后尺寸不变",
+        check("Q5b 移动前后像素尺寸不变",
               newPixels.width == oldPixels.width && newPixels.height == oldPixels.height)
+        // The border's 8pt grab band is measured in image pixels through the
+        // zoom, so the hover cursor matches the press that moves the card.
+        let image = CGSize(width: 100, height: 100)
+        check("Q6a 边框抓取带在四条边上",
+              ScreenshotSupport.isOnInlineRim(point: CGPoint(x: 4, y: 50),
+                                              imageSize: image, zoom: 1, rimWidth: 8)
+                  && ScreenshotSupport.isOnInlineRim(point: CGPoint(x: 96, y: 50),
+                                                     imageSize: image, zoom: 1, rimWidth: 8)
+                  && ScreenshotSupport.isOnInlineRim(point: CGPoint(x: 50, y: 4),
+                                                     imageSize: image, zoom: 1, rimWidth: 8)
+                  && ScreenshotSupport.isOnInlineRim(point: CGPoint(x: 50, y: 96),
+                                                     imageSize: image, zoom: 1, rimWidth: 8))
+        check("Q6b 画布中心不是边框",
+              !ScreenshotSupport.isOnInlineRim(point: CGPoint(x: 50, y: 50),
+                                               imageSize: image, zoom: 1, rimWidth: 8))
+        check("Q6c 抓取带按缩放换算成图像像素",
+              ScreenshotSupport.isOnInlineRim(point: CGPoint(x: 12, y: 50),
+                                              imageSize: image, zoom: 0.5, rimWidth: 8))
+        check("Q6d 窄选区整幅都在抓取带内",
+              ScreenshotSupport.isOnInlineRim(point: CGPoint(x: 6, y: 250),
+                                              imageSize: CGSize(width: 12, height: 500),
+                                              zoom: 1, rimWidth: 8))
     }
 
     /// The eyedropper's color type, its stored format and the renderer's

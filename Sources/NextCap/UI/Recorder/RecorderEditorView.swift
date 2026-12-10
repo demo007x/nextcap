@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 // The recording editor's window content: a looping preview, two trim handles,
-// the GIF size and rate, and one save button.
+// the GIF choices when saving a GIF, and one save button.
 
 import AVKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct RecorderEditorView: View {
     @ObservedObject var model: RecorderEditorModel
@@ -64,36 +65,46 @@ struct RecorderEditorView: View {
                     .frame(height: 22)
             }
 
-            // Two rows on purpose: cramming the output size onto this row
-            // squeezed the labels into one character per line.
+            // The take is the same movie; the container is picked here, at
+            // export time. GIF then owns the size and smoothness choices.
             HStack(spacing: 18) {
-                HStack(spacing: 8) {
-                    Text(strings.gifSizeLabel)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .fixedSize()
-                    Picker("", selection: $model.gifSize) {
-                        Text(strings.gifSizeSmall).tag(RecorderGIFSize.small)
-                        Text(strings.gifSizeMedium).tag(RecorderGIFSize.medium)
-                        Text(strings.gifSizeLarge).tag(RecorderGIFSize.large)
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .frame(width: 190)
+                Picker("", selection: $model.output) {
+                    Text("GIF").tag(RecorderOutput.gif)
+                    Text("MP4").tag(RecorderOutput.video)
                 }
-                HStack(spacing: 8) {
-                    Text(strings.gifFrameRateLabel)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .fixedSize()
-                    Picker("", selection: $model.frameRate) {
-                        ForEach(RecorderGIFExporter.frameRates, id: \.self) { rate in
-                            Text(String(format: strings.frameRateFormat, rate)).tag(rate)
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(width: 140)
+
+                if model.output == .gif {
+                    HStack(spacing: 8) {
+                        Text(strings.gifSizeLabel)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .fixedSize()
+                        Picker("", selection: $model.gifSize) {
+                            Text(strings.gifSizeSmall).tag(RecorderGIFSize.small)
+                            Text(strings.gifSizeMedium).tag(RecorderGIFSize.medium)
+                            Text(strings.gifSizeLarge).tag(RecorderGIFSize.large)
                         }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .frame(width: 190)
                     }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
-                    .frame(width: 190)
+                    HStack(spacing: 8) {
+                        Text(strings.gifFrameRateLabel)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .fixedSize()
+                        Picker("", selection: $model.frameRate) {
+                            ForEach(RecorderGIFExporter.frameRates, id: \.self) { rate in
+                                Text(String(format: strings.frameRateFormat, rate)).tag(rate)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .frame(width: 190)
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -120,7 +131,7 @@ struct RecorderEditorView: View {
                     }
                 }
                 .keyboardShortcut(.cancelAction)
-                Button(strings.saveGIFButton) {
+                Button(model.output == .gif ? strings.saveGIFButton : strings.saveVideoButton) {
                     chooseDestination()
                 }
                 .keyboardShortcut(.defaultAction)
@@ -151,7 +162,7 @@ struct RecorderEditorView: View {
 
     private func chooseDestination() {
         let panel = NSSavePanel()
-        panel.allowedContentTypes = [.gif]
+        panel.allowedContentTypes = [model.output.contentType]
         panel.canCreateDirectories = true
         panel.nameFieldStringValue = defaultFileName()
         // The screenshot save folder is the app's one answer to "where do my
@@ -171,7 +182,7 @@ struct RecorderEditorView: View {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
         let prefix = strings.fileNamePrefix
-        return "\(prefix) \(formatter.string(from: Date())).gif"
+        return "\(prefix) \(formatter.string(from: Date())).\(model.output.fileNameExtension)"
     }
 
     private static func time(_ seconds: Double) -> String {

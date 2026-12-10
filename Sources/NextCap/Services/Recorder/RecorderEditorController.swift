@@ -1,11 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 // The recording's preview editor: loop the picked range, trim both ends, and
-// export the GIF. The take is a temporary file; closing the window deletes it.
+// export the GIF or MP4 the session was started for. The take is a temporary
+// file; closing the window deletes it.
 
 import AVFoundation
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
+
+/// What the person asked the recorder to produce. The take is the same movie
+/// file either way; only the export step and the editor's controls differ.
+enum RecorderOutput: Equatable {
+    case gif
+    case video
+
+    var fileNameExtension: String { self == .gif ? "gif" : "mp4" }
+
+    var contentType: UTType { self == .gif ? .gif : .mpeg4Movie }
+}
 
 /// Thread-safe cancel flag the exporter reads from its own worker task.
 final class RecorderExportCancellation: @unchecked Sendable {
@@ -23,10 +36,16 @@ final class RecorderExportCancellation: @unchecked Sendable {
 
 @MainActor
 final class RecorderEditorModel: ObservableObject {
+    /// Export formats default to the long-standing GIF.
+    static let defaultOutput: RecorderOutput = .gif
+
     let takeURL: URL
     /// The take's own pixel canvas, so the editor can show what an export
     /// really produces before it runs.
     let pixelSize: CGSize
+    /// What the save button writes. The take is the same movie either way;
+    /// the person picks the container after recording, at export time.
+    @Published var output: RecorderOutput = defaultOutput
     let player: AVPlayer
     private let strings: RecorderFeatureStrings
     private var boundary: Any?
@@ -53,7 +72,8 @@ final class RecorderEditorModel: ObservableObject {
     let onClose: () -> Void
     private var cancellation: RecorderExportCancellation?
 
-    init(takeURL: URL, pixelSize: CGSize, strings: RecorderFeatureStrings,
+    init(takeURL: URL, pixelSize: CGSize,
+         strings: RecorderFeatureStrings,
          onExportFinished: @escaping (URL) -> Void,
          onClose: @escaping () -> Void) {
         self.takeURL = takeURL
@@ -106,7 +126,9 @@ final class RecorderEditorModel: ObservableObject {
     }
 
     var outputSize: CGSize {
-        RecorderGIFExporter.outputSize(source: pixelSize, size: gifSize)
+        output == .gif
+            ? RecorderGIFExporter.outputSize(source: pixelSize, size: gifSize)
+            : pixelSize
     }
 
     private func loadDuration() {
@@ -190,16 +212,29 @@ final class RecorderEditorModel: ObservableObject {
         Task { [weak self] in
             guard let self else { return }
             do {
-                let written = try await RecorderGIFExporter.export(
-                    asset: source,
-                    timeRange: range,
-                    size: size,
-                    frameRate: rate,
-                    destination: destination,
-                    progress: { value in
-                        Task { @MainActor in self.exportProgress = value }
-                    },
-                    isCancelled: { cancellation.isCancelled })
+                let written: URL
+                switch output {
+                case .gif:
+                    written = try await RecorderGIFExporter.export(
+                        asset: source,
+                        timeRange: range,
+                        size: size,
+                        frameRate: rate,
+                        destination: destination,
+                        progress: { value in
+                            Task { @MainActor in self.exportProgress = value }
+                        },
+                        isCancelled: { cancellation.isCancelled })
+                case .video:
+                    written = try await RecorderVideoExporter.export(
+                        asset: source,
+                        timeRange: range,
+                        destination: destination,
+                        progress: { value in
+                            Task { @MainActor in self.exportProgress = value }
+                        },
+                        isCancelled: { cancellation.isCancelled })
+                }
                 // A cancelled export's late completion must not reopen the
                 // window state.
                 guard self.cancellation === cancellation else { return }
@@ -211,12 +246,19 @@ final class RecorderEditorModel: ObservableObject {
                 guard self.cancellation === cancellation else { return }
                 self.isExporting = false
                 self.cancellation = nil
-                // The staged GIF lives in the export's own scratch space and
-                // is discarded there; the chosen name is untouched.
-                if case RecorderGIFExportError.cancelled = error { return }
+                // The export stages its file beside the chosen name and only
+                // moves it into place once complete; a cancel leaves the
+                // person's chosen file untouched.
+                if isCancellation(error) { return }
                 self.errorText = self.strings.exportFailed
             }
         }
+    }
+
+    private func isCancellation(_ error: Error) -> Bool {
+        if let gif = error as? RecorderGIFExportError, case .cancelled = gif { return true }
+        if let video = error as? RecorderVideoExportError, video == .cancelled { return true }
+        return false
     }
 
     func cancelExport() {
@@ -291,6 +333,9 @@ final class RecorderEditorController: NSObject, NSWindowDelegate {
            !path.isEmpty {
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 1_200_000_000)
+                // The headless check follows the requested extension now that
+                // the format is an editor choice rather than a session one.
+                if path.lowercased().hasSuffix(".mp4") { model.output = .video }
                 model.beginExport(to: URL(fileURLWithPath: path))
             }
         }

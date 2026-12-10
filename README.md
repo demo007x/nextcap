@@ -2,9 +2,9 @@
 
 # ⛳️ NextCap
 
-**Screenshots, scrolling captures, and GIF recording in one menu bar icon**
+**Screenshots, scrolling captures, and screen recording in one menu bar icon**
 
-Frame, annotate, copy — in one motion. Stitch long pages by scrolling, and turn motion demos into looping GIFs.
+Frame, annotate, copy — in one motion. Stitch long pages by scrolling, and record motion demos as looping GIFs or MP4 video.
 Pure AppKit + SwiftUI, zero third-party dependencies, fully offline.
 
 [Install](#-install) · [Features](#-features) · [Testing](#-testing) · [Changelog](CHANGELOG.log) · [License](#-license)
@@ -31,7 +31,7 @@ Pure AppKit + SwiftUI, zero third-party dependencies, fully offline.
 Most screenshot tools are either bloated subscription suites, or charge separately for long captures, GIFs, and annotations. NextCap puts the three most frequent jobs behind one free menu bar icon:
 
 - **Fast**: freeze the screen → frame → annotate on release, with no window pop-up in between
-- **Complete**: scrolling stitch, GIF recording, OCR, pins, and a 15-language UI, all done locally
+- **Complete**: scrolling stitch, screen recording with GIF and MP4 export, OCR, pins, and a 15-language UI, all done locally
 - **Light**: a single executable, zero dependencies, zero subscriptions, zero telemetry
 
 > NextCap is extracted from the capture core of [vorssaint-utils](https://github.com/vorssaint/vorssaint-utils) (about 17,500 lines), decoupled from a dozen feature modules, and continues as a standalone single-purpose app.
@@ -57,6 +57,7 @@ Most screenshot tools are either bloated subscription suites, or charge separate
 
 - **Scrolling capture.** Scroll automatically or by hand; frames are compared and stitched into one long image, fixed headers and footers are deduped, and a live preview shows the stitched height. If the match is lost for a moment it re-anchors and keeps going instead of aborting.
 - **GIF recording.** Record after a countdown, pause and resume, trim head and tail, pick a size (540 / 800 / 1200) and smoothness (8 / 12 / 15 fps), and export a looping GIF. Paused time never enters the result, and the temporary mp4 is deleted right after.
+- **One recorder, two exports.** After recording, the editor switches between GIF and MP4 before saving; recording carries no sound.
 
 ### Share and system
 
@@ -143,9 +144,9 @@ Recording probes:
 
 | Variable | Effect |
 |---|---|
-| `NEXTCAP_RECORD_AUTOEXPORT=/path/x.gif` | Export right after a real recording (headless quality check) |
+| `NEXTCAP_RECORD_AUTOEXPORT=/path/x.gif\|mp4` | Export right after a real recording (headless quality check) |
 | `NEXTCAP_GUIDE_PROBE=1` | Show the recording-region outline alone |
-| `NEXTCAP_RECORD_PROBE=1` | Build an animated window → real capture → GIF export → read-back check |
+| `NEXTCAP_RECORD_PROBE=1` | Build an animated window → real capture → GIF and MP4 export → read-back check |
 
 Scrolling probes:
 
@@ -184,7 +185,7 @@ rm -rf ~/Library/Application\ Support/com.nextcap.app
 Sources/NextCap/
 ├── App/            Menu bar entry (MenuBarExtra + Settings)
 ├── Core/           Shortcut roles, preference keys, localization (15 full string tables)
-├── Services/       Capture engine, region selection, scrolling stitch, editor, renderer, sharing, OCR, recording/GIF export
+├── Services/       Capture engine, region selection, scrolling stitch, editor, renderer, sharing, OCR, recording, GIF/video export
 ├── UI/             Editor views, native-style settings window, history window
 └── Support/        Self-test, debug hooks, and probes
 ```
@@ -193,7 +194,7 @@ Sources/NextCap/
 
 What this project deliberately does not do:
 
-- No audio recording or video export — GIF is the only recording output
+- No audio recording — screen recording writes video only, as a looping GIF or an MP4
 - No cloud sync, accounts, or subscriptions
 - No standalone color picker, Dynamic Island, or file shelf (those call sites fall back to equivalent simpler behavior)
 

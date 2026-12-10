@@ -1492,40 +1492,6 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         recognizeQRCodes()
     }
 
-    /// A selection whose frame slid over the frozen screen: the pixels under
-    /// the new frame become the capture. Marks ride along by the same offset
-    /// so they stay on the content they were drawn over; history and
-    /// recognition belong to the old frame and start over.
-    func adoptMovedRegion(_ image: CGImage, annotationShift: CGSize) {
-        baseImage = image
-        pixelated = [:]
-        softBlurred = [:]
-        annotations = annotations.map { annotation in
-            var moved = annotation
-            moved.rect = annotation.rect.offsetBy(dx: annotationShift.width,
-                                                  dy: annotationShift.height)
-            moved.points = annotation.points.map {
-                CGPoint(x: $0.x + annotationShift.width, y: $0.y + annotationShift.height)
-            }
-            return moved
-        }
-        undoStack.removeAll()
-        redoStack.removeAll()
-        selectedID = nil
-        editingTextID = nil
-        clearTextSelection()
-        textWords = []
-        textRuns = nil
-        carriedRuns.removeAll()
-        qrReading = nil
-        cropDraft = nil
-        cropLoupePoint = nil
-        expansionDraft = nil
-        cleanImage = image
-        cleanAnnotations = annotations.map(ScreenshotSupport.SavedAnnotation.init)
-        isDirty = false
-    }
-
     // MARK: - Output
 
     func exportImage(withBackdrop: Bool = true) -> ScreenshotRenderer.Export? {
@@ -1610,8 +1576,11 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
     /// The region when a border drag began. Change events carry a total
     /// translation, so measuring from here keeps rounding out of the loop.
     private var inlineMoveStartRegion: CGRect?
-    /// True from the rim's mouse-down to its mouse-up, so a release can adopt
-    /// the pixels under the new frame exactly once.
+    /// Window origin minus region origin, fixed at presentation: the window is
+    /// wider/taller than the canvas (strip slot, screen clamping), so this is
+    /// what turns a window position back into the region it shows.
+    private var windowOriginOffsetFromRegion: CGSize?
+    /// True from the rim's mouse-down to its mouse-up.
     private var isMovingInlineRegion = false
     /// The display the pinned region sits on, for a scrolling-capture re-run.
     private(set) var inlineDisplayID: CGDirectDisplayID?
@@ -1825,6 +1794,11 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
         window.setFrameTopLeftPoint(CGPoint(x: x,
                                             y: placement.inside ? canvas.maxY
                                                 : (placement.above ? canvas.maxY + strip : canvas.maxY)))
+        // The window is the truth for where the card is. Any move - ours, the
+        // system's, or a future path - re-cuts the mask hole through
+        // `windowDidMove`, so the dim can never be left behind.
+        windowOriginOffsetFromRegion = CGSize(width: window.frame.minX - source.minX,
+                                              height: window.frame.minY - source.minY)
         // 窗口在 finishShowing 里成为可见；先把 SwiftUI 首帧排版并提交，
         // 让它上屏即是画布本体——否则头几帧是一块透明窗口，框选面板一撤
         // 就透出未压暗的桌面（与遮罩同一瞬间的闪）。
@@ -1885,9 +1859,9 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
 
     // MARK: Moving the region
 
-    /// Dragging the selection's border slides the whole frame over the frozen
-    /// screen: the editor and the mask's hole follow together, so it reads as
-    /// the selection itself moving, not a card floating over one.
+    /// Dragging the border carries the whole captured card — frame and pixels
+    /// together — to a new spot over the frozen screen. The selection's mask
+    /// hole follows, so no part of the old frame is left bright behind.
     func beginInlineRegionMove() {
         guard isInline else { return }
         inlineMoveStartRegion = inlineRegion
@@ -1910,13 +1884,8 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
         updateInlineMaskHole(moved)
     }
 
-    /// Adopts the pixels under the new frame from the same frozen screen the
-    /// session started on. The live desktop may have moved on, so re-freezing
-    /// here would swap the content the user was looking at.
     func endInlineRegionMove() {
         guard isMovingInlineRegion else { return }
-        // Reset only after the new crop is in the model, so the canvas comes
-        // back in one render already showing the adopted pixels.
         defer { isMovingInlineRegion = false }
         guard let start = inlineMoveStartRegion else { return }
         inlineMoveStartRegion = nil
@@ -1924,27 +1893,6 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
         // 事件可能被合并：松手前再对一次洞，免得最后一帧的窗口位移没有
         // 对应的遮罩更新，松手后留下旧洞口的亮块。
         updateInlineMaskHole(region)
-        guard let screen = inlineScreen(), let backdrop = backdropImage else { return }
-        let imageSize = CGSize(width: backdrop.width, height: backdrop.height)
-        let target = ScreenshotSupport.imagePixelRect(
-            fromView: ScreenshotSupport.flippedViewRect(fromCocoa: region,
-                                                        screenFrame: screen.frame),
-            viewSize: screen.frame.size,
-            imageSize: imageSize)
-        let origin = ScreenshotSupport.imagePixelRect(
-            fromView: ScreenshotSupport.flippedViewRect(fromCocoa: start,
-                                                        screenFrame: screen.frame),
-            viewSize: screen.frame.size,
-            imageSize: imageSize)
-        guard target.width >= 1, target.height >= 1,
-              let cropped = backdrop.cropping(to: target) else { return }
-        let image = ScreenshotSupport.independentImage(cropped) ?? cropped
-        model.adoptMovedRegion(
-            image,
-            annotationShift: CGSize(width: origin.minX - target.minX,
-                                    height: origin.minY - target.minY))
-        model.recognizeText()
-        model.recognizeQRCodes()
     }
 
     private func inlineScreen() -> NSScreen? {
@@ -2022,6 +1970,9 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
     /// region: the frozen moment keeps running behind the strip. The panels
     /// swallow clicks outside the region and leave with the editor.
     private func installInlineMask(over region: CGRect?) {
+        // A second presentation must not stack another dim: panels left by an
+        // earlier editor would keep their own stale hole through every move.
+        retireInlineMask()
         for screen in NSScreen.screens where screen.frame.width > 0 {
             let panel = InlineMaskPanel(
                 contentRect: screen.frame,
@@ -2517,6 +2468,20 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
         alert.addButton(withTitle: strings.cancel)
         alert.alertStyle = .warning
         return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    /// The pinned card and its mask are one object: wherever the window really
+    /// is, the hole is cut there. Reading the window instead of trusting a
+    /// bookkeeping rect means no move path can leave the dim behind.
+    func windowDidMove(_ notification: Notification) {
+        guard isInline, let window, let offset = windowOriginOffsetFromRegion,
+              let size = inlineRegion?.size else { return }
+        let region = CGRect(x: window.frame.minX - offset.width,
+                            y: window.frame.minY - offset.height,
+                            width: size.width, height: size.height)
+        guard region != inlineRegion else { return }
+        inlineRegion = region
+        updateInlineMaskHole(region)
     }
 
     func windowWillClose(_ notification: Notification) {

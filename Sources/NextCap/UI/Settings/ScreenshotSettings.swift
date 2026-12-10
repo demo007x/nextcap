@@ -63,6 +63,7 @@ struct ScreenshotCaptureSettings: View {
     @AppStorage(DefaultsKey.screenshotPreviewPosition) private var previewPositionRaw = ""
     @AppStorage(DefaultsKey.screenshotPreviewTakesFocus) private var previewTakesFocus = true
     @AppStorage(DefaultsKey.appearance) private var appearanceRaw = AppAppearance.system.rawValue
+    @ObservedObject private var updates = UpdateService.shared
 
     private var strings: ScreenshotFeatureStrings {
         FeatureStrings.screenshot(l10n.language)
@@ -113,6 +114,9 @@ struct ScreenshotCaptureSettings: View {
             .toggleStyle(.switch)
         }
         .background(SettingsStyle.pageFill)
+        // A long-running menu bar app otherwise checks only at launch; opening
+        // the pane after a day gives the daily check another chance.
+        .task { updates.autoCheckIfDue() }
     }
 
     /// Capture behaviour, delay and pointer, then the loupe's own options and
@@ -260,7 +264,56 @@ struct ScreenshotCaptureSettings: View {
         VStack(alignment: .leading, spacing: SettingsStyle.sectionSpacing) {
             appCard
             permissionsCard
+            updateCard
             repositoryCard
+        }
+    }
+
+    /// Version and the one button that can move this build forward. The
+    /// download only swaps a real app bundle; in a development run the same
+    /// button opens the release page instead.
+    private var updateCard: some View {
+        SettingsCard {
+            SettingsRow {
+                HStack(spacing: SettingsStyle.labelControlSpacing) {
+                    VStack(alignment: .leading, spacing: SettingsStyle.titleSubtitleSpacing) {
+                        Text(strings.updateTitle)
+                        SettingsStyle.caption(updateStatus)
+                    }
+                    Spacer(minLength: SettingsStyle.labelControlSpacing)
+                    updateAction
+                }
+            }
+        }
+    }
+
+    private var updateStatus: String {
+        switch updates.phase {
+        case .idle, .checking:
+            return "v\(updates.currentVersion)"
+        case .upToDate:
+            return "v\(updates.currentVersion) · \(strings.updateUpToDate)"
+        case .available(let release):
+            return "\(strings.updateFound) v\(release.version)"
+        case .working:
+            return strings.updateWorking
+        case .failed:
+            return strings.updateFailed
+        }
+    }
+
+    @ViewBuilder
+    private var updateAction: some View {
+        switch updates.phase {
+        case .idle, .failed, .upToDate:
+            Button(strings.updateCheck) { updates.check() }
+                .controlSize(.small)
+        case .checking, .working:
+            ProgressView()
+                .controlSize(.small)
+        case .available:
+            Button(strings.updateInstall) { updates.downloadAndInstall() }
+                .controlSize(.small)
         }
     }
 

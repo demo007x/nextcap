@@ -126,6 +126,32 @@ enum RecorderProbe {
         if trimFrames != 7 { print("REC RESULT MISMATCH"); exit(9) }
         try? FileManager.default.removeItem(at: trimmed)
 
+        // The video path exports the same trimmed range as an MP4; read it
+        // back to prove the container, duration and canvas survived.
+        let videoURL = URL(fileURLWithPath: "/tmp/probe-record.mp4")
+        try? FileManager.default.removeItem(at: videoURL)
+        do {
+            _ = try await RecorderVideoExporter.export(
+                asset: AVURLAsset(url: takeURL),
+                timeRange: shortRange,
+                destination: videoURL,
+                progress: { _ in },
+                isCancelled: { false })
+        } catch {
+            print("REC video export failed \(error)"); exit(6)
+        }
+        let videoAsset = AVURLAsset(url: videoURL)
+        let videoTracks = (try? await videoAsset.loadTracks(withMediaType: .video)) ?? []
+        let videoDuration = (try? await videoAsset.load(.duration).seconds) ?? 0
+        let videoSize = (try? await videoTracks.first?.load(.naturalSize)) ?? .zero
+        print("REC video tracks=\(videoTracks.count) duration=\(videoDuration) size=\(videoSize)")
+        let videoOK = videoTracks.count == 1
+            && (0.4...0.9).contains(videoDuration)
+            && Int(videoSize.width) == Int(region.pixelSize.width)
+            && Int(videoSize.height) == Int(region.pixelSize.height)
+        if !videoOK { print("REC RESULT MISMATCH"); exit(9) }
+        try? FileManager.default.removeItem(at: videoURL)
+
         // Paused time is cut out of the take's own clock.
         let takeDuration = (try? await AVURLAsset(url: takeURL).load(.duration).seconds) ?? 0
         print("REC pause duration=\(takeDuration) expected≈2.0")

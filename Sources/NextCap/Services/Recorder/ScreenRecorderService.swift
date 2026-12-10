@@ -74,7 +74,8 @@ final class ScreenRecorderService: ObservableObject {
     // MARK: - Entry
 
     /// The menu item and the optional shortcut share this toggle: one press
-    /// starts the picker, the next stops the take.
+    /// starts the picker, the next stops the take. The export format is chosen
+    /// later in the editor; the take is the same movie either way.
     func toggle() {
         if isRecording || starting {
             stop()
@@ -94,7 +95,7 @@ final class ScreenRecorderService: ObservableObject {
         return hasRoomForTake()
     }
 
-    /// The recorder ignores the audio options: a GIF carries no sound.
+    /// Neither output carries sound, so the audio options are ignored.
     ///
     /// The selection hands the dim over to the region guide inside the same
     /// call that ends it, then a countdown runs before any pixels are taken:

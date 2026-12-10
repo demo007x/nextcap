@@ -1927,9 +1927,23 @@ enum ScreenshotSupport {
         return size == 0 ? defaultTextSize : min(max(size, first), last)
     }
 
-    /// The preset one step away from `size`, or nil at either end.
-    static func steppedTextSize(from size: Int, up: Bool) -> Int? {
-        up ? textSizes.first(where: { $0 > size }) : textSizes.last(where: { $0 < size })
+    /// One point away from `size`, or nil at either end of the preset range.
+    /// The stepper adjusts finely; the popup still jumps between presets.
+    static func nudgedTextSize(from size: Int, up: Bool) -> Int? {
+        guard let first = textSizes.first, let last = textSizes.last else { return nil }
+        let next = size + (up ? 1 : -1)
+        return (first...last).contains(next) ? next : nil
+    }
+
+    /// The in-place border's grab band, in image pixels. The hover cursor has
+    /// to agree with the press that moves the card, or a tool's crosshair
+    /// covers the hand on the very edge that starts a drag.
+    static func isOnInlineRim(point: CGPoint, imageSize: CGSize,
+                              zoom: CGFloat, rimWidth: CGFloat) -> Bool {
+        guard zoom > 0, imageSize.width > 0, imageSize.height > 0 else { return false }
+        let band = rimWidth / zoom
+        return point.x <= band || point.y <= band
+            || point.x >= imageSize.width - band || point.y >= imageSize.height - band
     }
 
     /// How dark a spotlight turns everything outside its regions, from 0
