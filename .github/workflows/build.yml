@@ -60,8 +60,8 @@ jobs:
           path: dist/NextCap
           if-no-files-found: error
 
-      # 发布正文只有一个来源：CHANGELOG.log 里以 tag 为标题的那一段。
-      # 先切段再打包，切不到就直接失败，避免白跑一遍构建。
+      # 发布正文优先取 CHANGELOG.log 里以 tag 为标题的那一段；没写也不拦发版，
+      # 交给 GitHub 按提交自动生成，只留一条告警提醒补记录。
       - name: Extract release notes
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
@@ -72,8 +72,8 @@ jobs:
             inside { print }
           ' CHANGELOG.log | sed -e '/./,$!d' > "$RUNNER_TEMP/release-notes.md"
           if [[ ! -s "$RUNNER_TEMP/release-notes.md" ]]; then
-            echo "✗ CHANGELOG.log 没有 ${tag} 的段落（标题须为 '## ${tag}' 且独立成行）" >&2
-            exit 1
+            echo "::warning::CHANGELOG.log 没有 ${tag} 的段落（标题须为 '## ${tag}' 且独立成行），本次改用 GitHub 自动生成的发布说明"
+            exit 0
           fi
           echo "----- release notes -----"
           cat "$RUNNER_TEMP/release-notes.md"
@@ -114,9 +114,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          notes=(--notes-file "$RUNNER_TEMP/release-notes.md")
+          if [[ ! -s "$RUNNER_TEMP/release-notes.md" ]]; then
+            notes=(--generate-notes)
+          fi
           gh release create "$GITHUB_REF_NAME" \
             "NextCap-${GITHUB_REF_NAME}-universal.dmg" \
             "NextCap-${GITHUB_REF_NAME}-universal.zip" \
             SHA256SUMS.txt \
             --title "NextCap $GITHUB_REF_NAME" \
-            --notes-file "$RUNNER_TEMP/release-notes.md"
+            "${notes[@]}"
