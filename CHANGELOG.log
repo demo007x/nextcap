@@ -1,3 +1,28 @@
+## v0.1.3
+
+### Added
+
+- Automatic update checks against GitHub releases, with a status card, manual install, and a once-a-day silent check
+- MP4 export for recordings: trim the take, then pick GIF or MP4 on save
+- A subtle slide-and-fade when stepping through recent captures
+- A GitHub repository link on the Settings app pane
+
+### Changed
+
+- One Screen Recording entry replaces the separate video item; the export format is chosen in the editor
+- Menu shortcuts are enabled by default and show their combinations in the menu
+- Font size steps by 1 point, with the presets unchanged
+- The in-place capture card moves with its frame, and the mask hole follows the window
+- The in-place editor shows the next surface before activating it
+- The text tool uses a non-localized icon
+- Recent captures follow the app appearance and no longer leave an empty strip at the bottom
+
+### Fixed
+
+- A crosshair instead of a hand cursor on vertical selection edges
+- A redundant checkmark before the selected sticker
+- Update checks missing after launch, temporary archives left behind, and the app not reopening when a backup fails
+
 ## v0.1.2
 
 ### Changed
