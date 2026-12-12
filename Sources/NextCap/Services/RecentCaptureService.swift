@@ -42,8 +42,6 @@ final class RecentCaptureService: NSObject, ObservableObject, NSWindowDelegate {
     private var panelLocalClickMonitor: Any?
     private var panelGlobalClickMonitor: Any?
     private var panelActivationObserver: NSObjectProtocol?
-    /// 面板显示期间是否把应用提升为 regular（为了接收键盘）。只 retain 一次。
-    private var panelActivationRetained = false
 
     private override init() {
         super.init()
@@ -86,14 +84,8 @@ final class RecentCaptureService: NSObject, ObservableObject, NSWindowDelegate {
         panel.alphaValue = 0
         panel.orderFrontRegardless()
         // 激活本应用再 key：非激活应用的窗口收不到键盘事件，↑↓/⏎/⌫ 和 Esc
-        // 全都到不了面板的 key 监视器（表现为"键盘完全没反应"）。快捷面板
-        // 本来就是被叫到前台来用的，Spotlight 一类的面板同样会激活自己。
-        // 关闭面板时把激活策略还回去（见 hideHistoryWindow）；retain 只做
-        // 一次，反复开关不会让计数漂移。
-        if !panelActivationRetained {
-            WindowActivationPolicy.retain()
-            panelActivationRetained = true
-        }
+        // 全都到不了面板的 key 监视器（表现为"键盘完全没反应"）。菜单栏应用
+        // 保持 accessory 也能激活，不需要为此变成带 Dock 图标的 regular。
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKey()
         NSAnimationContext.runAnimationGroup { context in
@@ -113,11 +105,6 @@ final class RecentCaptureService: NSObject, ObservableObject, NSWindowDelegate {
         // Ordering out alone keeps the confirmation attached for the next opening.
         if let panel, let sheet = panel.attachedSheet { panel.endSheet(sheet) }
         panel?.orderOut(nil)
-        // 面板显示时把应用提升为 regular 以接收键盘，收起后还给原策略。
-        if panelActivationRetained {
-            WindowActivationPolicy.release()
-            panelActivationRetained = false
-        }
     }
 
     private final class KeyableHistoryPanel: OverlayPanel {

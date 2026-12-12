@@ -14,8 +14,9 @@ enum PermissionKind {
     case microphone
 }
 
-/// One row telling whether a permission is granted, with request and
-/// System Settings shortcuts while it is not.
+/// One row telling whether a permission is granted. The request button also
+/// opens the matching System Settings pane, because macOS stops prompting
+/// after a denial and one button must still lead somewhere.
 struct PermissionRow: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var permissions = Permissions.shared
@@ -49,20 +50,11 @@ struct PermissionRow: View {
                     .foregroundStyle(granted ? Color.green : Color.orange)
             }
             if !granted {
-                HStack(spacing: 8) {
-                    Button(l10n.s.permissionRequest) {
-                        switch kind {
-                        case .accessibility: permissions.requestAccessibility()
-                        case .screenRecording: permissions.requestScreenRecording()
-                        case .microphone: permissions.requestMicrophone()
-                        }
-                    }
-                    Button(l10n.s.permissionOpenSettings) {
-                        switch kind {
-                        case .accessibility: permissions.openAccessibilitySettings()
-                        case .screenRecording: permissions.openScreenRecordingSettings()
-                        case .microphone: permissions.openMicrophoneSettings()
-                        }
+                Button(l10n.s.permissionRequest) {
+                    switch kind {
+                    case .accessibility: permissions.requestAccessibility()
+                    case .screenRecording: permissions.requestScreenRecording()
+                    case .microphone: permissions.requestMicrophone()
                     }
                 }
                 .controlSize(.small)

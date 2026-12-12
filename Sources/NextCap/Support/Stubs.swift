@@ -307,35 +307,45 @@ final class Permissions: ObservableObject {
 
     @Published private(set) var screenRecording: Bool = CGPreflightScreenCaptureAccess()
     /// Accessibility is only needed to confirm attached-window capture
-    /// groups; without it the engine falls back to geometry.
-    @Published private(set) var accessibility = CGPreflightListenEventAccess()
+    /// groups; without it the engine falls back to geometry. This is the AX
+    /// trust the engine actually checks, not Input Monitoring.
+    @Published private(set) var accessibility = AXIsProcessTrusted()
 
     func refresh() {
         screenRecording = CGPreflightScreenCaptureAccess()
+        accessibility = AXIsProcessTrusted()
+        microphone = Permissions.currentMicrophone
     }
 
-    /// Used to confirm attached-window capture groups; prompts once.
+    /// Used to confirm attached-window capture groups; prompts once, then
+    /// falls back to the settings pane when macOS no longer shows a prompt.
     func requestAccessibility() {
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(options)
         refresh()
+        if !accessibility { openAccessibilitySettings() }
     }
 
     enum MicrophonePermissionState: Equatable {
         case granted, denied, undetermined, unknown
     }
 
-    @Published private(set) var microphone: MicrophonePermissionState = {
+    private static var currentMicrophone: MicrophonePermissionState {
         switch AVAudioApplication.shared.recordPermission {
         case .granted: return .granted
         case .denied: return .denied
         default: return .undetermined
         }
-    }()
+    }
+
+    @Published private(set) var microphone: MicrophonePermissionState = Permissions.currentMicrophone
 
     func requestMicrophone() {
-        AVAudioApplication.requestRecordPermission { [weak self] _ in
-            DispatchQueue.main.async { self?.refresh() }
+        AVAudioApplication.requestRecordPermission { [weak self] granted in
+            DispatchQueue.main.async {
+                self?.refresh()
+                if !granted { self?.openMicrophoneSettings() }
+            }
         }
     }
 

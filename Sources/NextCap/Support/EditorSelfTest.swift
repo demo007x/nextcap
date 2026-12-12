@@ -852,6 +852,10 @@ enum EditorSelfTest {
         }
         drawArrow(editor.model, index: 0)
         check("L7a 就地编辑器有未导出的修改", editor.model.isDirty)
+        // 菜单栏应用一旦变成 regular 就会冒出一个 Dock 图标——每张截图交接时闪一下。
+        // 编辑器开着时也必须是 accessory，激活窗口不需要提升策略。
+        check("D1 就地编辑器不把应用提升为 regular（无 Dock 图标）",
+              NSApp.activationPolicy() != .regular)
         check("L7 就地编辑器关闭请求直接放行", editor.window.map { editor.windowShouldClose($0) } == true)
         editor.discardAndClose()
         wait(0.2)

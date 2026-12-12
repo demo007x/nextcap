@@ -506,7 +506,6 @@ final class ScreenshotService: ObservableObject {
     func openEditor(with capture: ScreenshotSelectionController.Capture,
                     inline: Bool = false,
                     resultCard: Bool = false) {
-        WindowActivationPolicy.retain()
         let editor = ScreenshotEditorController(capture: capture)
         editors.append(editor)
         if inline, capture.anchorRect.width > 0, capture.anchorRect.height > 0 {
@@ -578,10 +577,8 @@ final class ScreenshotService: ObservableObject {
                 alert.informativeText = strings.largeImageMessageFormat
                 alert.addButton(withTitle: strings.editReducedImage)
                 alert.addButton(withTitle: strings.cancel).keyEquivalent = "\u{1b}"
-                WindowActivationPolicy.retain()
                 NSApp.activate(ignoringOtherApps: true)
                 let response = alert.runModal()
-                WindowActivationPolicy.release()
                 guard response == .alertFirstButtonReturn else {
                     self.imageImportsInProgress.remove(source)
                     return
@@ -641,7 +638,6 @@ final class ScreenshotService: ObservableObject {
     func editorDidClose(_ editor: ScreenshotEditorController) {
         guard editors.contains(where: { $0 === editor }) else { return }
         editors.removeAll { $0 === editor }
-        WindowActivationPolicy.release()
     }
 
     /// Automatic copy stays quiet on success: the preview or the editor is
