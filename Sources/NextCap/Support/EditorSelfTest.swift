@@ -96,6 +96,7 @@ enum EditorSelfTest {
         testTextSizeNudge()
         testInlineKeysAndExport()
         testWindowRules()
+        testWindowHoverPunch()
         testRecorderGIF()
         testRecorderPlayhead()
         clipboard.restore()
@@ -914,6 +915,26 @@ enum EditorSelfTest {
               && imported?.window?.isVisible == true)
         imported?.discardAndClose()
         try? FileManager.default.removeItem(at: url)
+    }
+
+    /// 悬停的窗口要挖亮、按下保持、拖拽交还框选：绘制与自测读同一条规则。
+    private static func testWindowHoverPunch() {
+        let hovered = ScreenshotSupport.PickableWindow(
+            windowID: 11, frame: CGRect(x: 100, y: 100, width: 400, height: 300))
+        let pressed = ScreenshotSupport.PickableWindow(
+            windowID: 12, frame: CGRect(x: 600, y: 100, width: 400, height: 300))
+        check("W1 悬停的窗口被挖亮",
+              ScreenshotSupport.punchedWindow(hovered: hovered, pressed: nil,
+                                              isDragging: false) == hovered)
+        check("W1b 按下后继续挖亮（不先暗一帧）",
+              ScreenshotSupport.punchedWindow(hovered: hovered, pressed: pressed,
+                                              isDragging: true) == pressed)
+        check("W1c 拖拽开始后不再挖窗口",
+              ScreenshotSupport.punchedWindow(hovered: hovered, pressed: nil,
+                                              isDragging: true) == nil)
+        check("W1d 没有悬停窗口时整屏压暗",
+              ScreenshotSupport.punchedWindow(hovered: nil, pressed: nil,
+                                              isDragging: false) == nil)
     }
 
     /// The GIF pieces are pure enough to check headlessly: the writer's own

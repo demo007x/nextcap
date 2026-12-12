@@ -777,26 +777,27 @@ final class ScreenshotSelectionController {
                            backdrop: panel.frozenImage))
             return
         }
-        // The desktop still may contain another app over the target or only
-        // one display's slice. Retire the opaque chooser so a video producer
-        // can resume drawing, then capture only the selected window(s).
+        // 遮罩留到编辑器上屏后再撤：窗口捕获是按窗口过滤的合成，遮罩不在画面里；
+        // 先撤遮罩会让整屏回到未压暗状态几十毫秒，交接看起来像"又画了一次框"。
         let wasFrozen = panel.frozenImage != nil
-        if wasFrozen { retirePanels() }
         Task { @MainActor [weak self] in
             guard let self else { return }
             // A composite with an attached dialog may be captured at another
             // display's scale than this panel's; record the one it has.
-            guard let capture = await ScreenshotCaptureEngine.captureWindow(
+            guard let result = await ScreenshotCaptureEngine.captureWindow(
                 windowID, scale: panel.pixelScale, preferComposited: wasFrozen) else {
                 self.finish(.failed)
                 return
             }
-            self.finish(.captured(Capture(
-                image: capture.image,
-                scale: capture.scale,
+            var capture = Capture(
+                image: result.image,
+                scale: result.scale,
                 anchorRect: ScreenshotSupport.cocoaRect(
                     fromFlippedView: frame,
-                    screenFrame: panel.screenFrame))))
+                    screenFrame: panel.screenFrame))
+            // 遮罩外继续显示松手前的冻结帧：编辑器上屏时洞之外的像素一个都不换。
+            capture.backdropImage = wasFrozen ? panel.frozenImage : nil
+            self.finish(.captured(capture))
         }
     }
 
@@ -1134,6 +1135,9 @@ private final class ScreenshotOverlayView: NSView {
     private var hoverPoint: CGPoint = .zero
     private var pointerIsInside = false
     private var hoveredWindow: ScreenshotSupport.PickableWindow?
+    /// 按下时锁定的目标窗口：从按下到截图接管一直挖洞，否则按下这一帧会落回整屏压暗，
+    /// 窗口先亮后暗。拖动一开始就清掉，交给普通框选。
+    private var pressedWindow: ScreenshotSupport.PickableWindow?
     private let highlightWindows = UserDefaults.standard.bool(forKey: DefaultsKey.screenshotHighlightWindows)
     /// The value just copied with C, shown briefly in the loupe's info bar
     /// because the regular HUD sits under these shielding-level panels.
@@ -1309,6 +1313,7 @@ private final class ScreenshotOverlayView: NSView {
         dragOrigin = nil
         selection = .zero
         hoveredWindow = nil
+        pressedWindow = nil
         refreshGuideVisibility()
         refreshCaptureGuide()
         needsLayout = true
@@ -1373,6 +1378,11 @@ private final class ScreenshotOverlayView: NSView {
         pointerIsInside = true
         hoverPoint = point
         dragOrigin = point
+        // 悬停的窗口在按下这一刻继续锁定并保持挖亮；不这样做，绘制会退回整屏压暗，
+        // 窗口先变灰再进编辑器。
+        pressedWindow = highlightWindows && controller?.acceptsWindowClick == true
+            ? ScreenshotSupport.window(at: point, in: windows)
+            : nil
         controller?.setSelectionInProgress(true)
         lastDragPoint = point
         selection = .zero
@@ -1385,6 +1395,12 @@ private final class ScreenshotOverlayView: NSView {
         let point = convert(event.locationInWindow, from: nil)
         pointerIsInside = true
         hoverPoint = point
+        // 按下后的手抖还在点击容差内：继续挖着窗口、不画那个 1pt 小框。清掉高亮会让
+        // 洞先关上再出现，一次点击看起来像画了两次框。
+        if pressedWindow != nil {
+            guard !ScreenshotSupport.isClick(from: origin, to: point) else { return }
+            pressedWindow = nil
+        }
         if controller.isPickingColor {
             lastDragPoint = point
             needsDisplay = true
@@ -1496,12 +1512,20 @@ private final class ScreenshotOverlayView: NSView {
             context.addPath(hole)
             context.fillPath(using: .evenOdd)
             drawSelectionChrome(context, pixelScale: panel.pixelScale)
-        } else if dragOrigin == nil, let hovered = hoveredWindow {
-            // Keep the mask whole over the target window. Punching it out and
-            // washing it blue made opening a capture read lighter than the
-            // moment the mouse goes down; the outline alone names the window.
-            context.fill(bounds)
-            if !notchChooser || pointerHasMoved { drawWindowHighlight(context, rect: hovered.frame) }
+        } else if !notchChooser || pointerHasMoved,
+                  let target = ScreenshotSupport.punchedWindow(hovered: hoveredWindow,
+                                                               pressed: pressedWindow,
+                                                               isDragging: dragOrigin != nil) {
+            // 目标窗口从遮罩里挖出来，看到的就是最终截图的亮度（跟原生 ⌘⇧4+空格 一致）。
+            // 洞用与选区、就地编辑器遮罩同一个圆角，松手交接时四角亮度也不变。
+            context.beginPath()
+            context.addRect(bounds)
+            context.addPath(CGPath(roundedRect: target.frame,
+                                   cornerWidth: ScreenshotSupport.CaptureRegionChrome.cornerRadius,
+                                   cornerHeight: ScreenshotSupport.CaptureRegionChrome.cornerRadius,
+                                   transform: nil))
+            context.fillPath(using: .evenOdd)
+            drawWindowHighlight(context, rect: target.frame)
         } else {
             context.fill(bounds)
         }
@@ -1556,14 +1580,19 @@ private final class ScreenshotOverlayView: NSView {
                   near: CGPoint(x: selection.midX, y: selection.maxY + 10))
     }
 
+    /// 与选区描边同一几何：线落在洞的边上，按下与松手看到的都是同一条线。
     private func drawWindowHighlight(_ context: CGContext, rect: CGRect) {
-        let path = CGPath(roundedRect: rect.insetBy(dx: 1.25, dy: 1.25),
-                          cornerWidth: 9,
-                          cornerHeight: 9,
+        let chrome = ScreenshotSupport.CaptureRegionChrome.self
+        let half = chrome.borderWidth / 2
+        let path = CGPath(roundedRect: rect.insetBy(dx: half, dy: half),
+                          cornerWidth: chrome.cornerRadius,
+                          cornerHeight: chrome.cornerRadius,
                           transform: nil)
         context.addPath(path)
-        context.setStrokeColor(CGColor(srgbRed: 0.35, green: 0.62, blue: 1, alpha: 0.95))
-        context.setLineWidth(2.5)
+        context.setStrokeColor(CGColor(srgbRed: chrome.blue.red,
+                                       green: chrome.blue.green,
+                                       blue: chrome.blue.blue, alpha: 0.95))
+        context.setLineWidth(chrome.borderWidth)
         context.strokePath()
     }
 

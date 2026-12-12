@@ -1275,6 +1275,14 @@ enum ScreenshotSupport {
         windows.first { $0.frame.contains(point) }
     }
 
+    /// 悬停/按住时要从遮罩里挖出来的窗口：按住优先，开始拖拽就交还普通框选。
+    /// 挖洞和自测读同一条规则，免得按下这一帧又落回整屏压暗。
+    static func punchedWindow(hovered: PickableWindow?,
+                              pressed: PickableWindow?,
+                              isDragging: Bool) -> PickableWindow? {
+        pressed ?? (isDragging ? nil : hovered)
+    }
+
     // MARK: - File naming
 
     /// Stable local file name with a localizable prefix and colon-free time.
