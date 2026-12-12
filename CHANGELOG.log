@@ -1,3 +1,14 @@
+## v0.1.4
+
+### Changed
+
+- One button per permission row: it requests access and, when macOS no longer prompts, opens the matching System Settings pane
+- The accessibility row reports the permission the capture engine actually uses, and microphone state refreshes as soon as the prompt is answered
+
+### Fixed
+
+- The app no longer flashes a Dock icon while capturing or editing; it stays a menu bar app from selection to export
+
 ## v0.1.3
 
 ### Added
