@@ -45,7 +45,13 @@ final class UpdateService: ObservableObject {
         URL(string: "https://api.github.com/repos/demo007x/nextcap/releases/latest")!
     private static let checkInterval: TimeInterval = 24 * 60 * 60
     private static let lastCheckKey = "nextcapUpdateLastCheck"
+    /// 打开「应用」页时的重复触发间隔：页面重建、和启动检查撞车都不该连发请求。
+    private static let paneOpenCheckFloor: TimeInterval = 20
+    /// 菜单栏 / 常驻定时的机会式检查：菜单栏应用可能几天不重开，没有它用户永远
+    /// 看不到新版本；一小时一次既够新，也不会把 GitHub 的匿名额度用完。
+    private static let surfacedCheckFloor: TimeInterval = 60 * 60
     private var task: Task<Void, Never>?
+    private var lastAttempt: Date?
 
     private init() {}
 
@@ -66,9 +72,34 @@ final class UpdateService: ObservableObject {
         check(silent: true)
     }
 
-    func check(silent: Bool = false) {
+    /// 打开「应用」页时调用。每日节流在这里不适用，否则这一天里看到的永远是启动时
+    /// 那次结果；只挡住极短时间内的重复触发。已发现的新版本在重查期间保留，
+    /// 免得下载按钮闪一下又回来。
+    func checkWhenPaneOpens() {
+        check(silent: true, preservingResult: true, floor: Self.paneOpenCheckFloor)
+    }
+
+    /// 菜单栏打开、以及常驻进程的每小时定时检查：让一个开着好几天不重开的菜单栏
+    /// 应用也能发现新版本，菜单里才有东西可以提示用户。
+    func checkWhenSurfaced() {
+        check(silent: true, preservingResult: true, floor: Self.surfacedCheckFloor)
+    }
+
+    /// `preservingResult` keeps a found release on screen while the re-check
+    /// runs, and keeps it if that check fails — a page open must not trade the
+    /// download button for a spinner or for "check failed".
+    /// `floor` throttles opportunity-driven triggers; 0 means the caller has
+    /// its own gate (the daily startup check, or the user's own click).
+    func check(silent: Bool = false,
+               preservingResult: Bool = false,
+               floor: TimeInterval = 0) {
         guard phase != .checking, phase != .working else { return }
-        phase = .checking
+        if floor > 0, let lastAttempt, Date().timeIntervalSince(lastAttempt) < floor {
+            return
+        }
+        let kept = preservingResult ? phase.release : nil
+        lastAttempt = Date()
+        if kept == nil { phase = .checking }
         task?.cancel()
         task = Task { [weak self] in
             do {
@@ -82,7 +113,11 @@ final class UpdateService: ObservableObject {
                 }
             } catch {
                 guard let self, !Task.isCancelled else { return }
-                self.phase = silent ? .idle : .failed
+                if let kept {
+                    self.phase = .available(kept)
+                } else {
+                    self.phase = silent ? .idle : .failed
+                }
             }
         }
     }

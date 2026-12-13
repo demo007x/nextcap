@@ -267,6 +267,9 @@ struct ScreenshotCaptureSettings: View {
             updateCard
             repositoryCard
         }
+        // 每次打开这一页都查一次：每日节流只属于启动检查，页面上必须看到的是此刻的
+        // 结果，而不是几小时前那次。去抖与「已有结果不闪掉」都在服务里。
+        .onAppear { updates.checkWhenPaneOpens() }
     }
 
     /// Version and the one button that can move this build forward. The

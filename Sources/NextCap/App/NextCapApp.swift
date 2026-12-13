@@ -8,10 +8,49 @@ import SwiftUI
 @main
 struct NextCapApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+
+    var body: some Scene {
+        let general = L10n.shared.s
+        MenuBarExtra {
+            StatusMenuContent()
+        } label: {
+            StatusItemIcon()
+        }
+
+        Window(general.panelSettings, id: "settings") {
+            ScreenCaptureSettingsWindow()
+                .environmentObject(L10n.shared)
+                // Window creation lands a runloop turn or two after the menu
+                // action ran; activating here too keeps the window in front
+                // even when the scene already existed and was just raised.
+                .onAppear { NSApp.activate(ignoringOtherApps: true) }
+        }
+        // The Mac's own Settings has no title text: the split runs to the very
+        // top of the window, so the toolbar strip never draws a full-width bar
+        // across the two columns.
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentSize)
+    }
+}
+
+/// 独立观察更新状态：MenuBarExtra 的 label 不会因为 App 结构体重新求值而换图，
+/// 只有它自己观察的对象变化才会重画。
+private struct StatusItemIcon: View {
+    @ObservedObject private var updates = UpdateService.shared
+
+    var body: some View {
+        Image(systemName: updates.phase.release == nil ? "square.on.square" : "arrow.down.circle")
+    }
+}
+
+/// 菜单项同样自成一个观察者：检查结束时「发现新版本」条目必须立刻出现，而
+/// MenuBarExtra 的内容只在它自己观察的对象变化时重建。
+private struct StatusMenuContent: View {
     @Environment(\.openWindow) private var openWindow
-    // The status menu is rebuilt when the language changes, so language picks
-    // in Settings apply without relaunching.
+    // The menu is rebuilt when the language changes, so language picks in
+    // Settings apply without relaunching.
     @ObservedObject private var l10n = L10n.shared
+    @ObservedObject private var updates = UpdateService.shared
     @AppStorage(DefaultsKey.screenshotShortcut)
     private var captureShortcutRaw = GlobalShortcut.screenshotDefault.storageValue
     @AppStorage(DefaultsKey.screenshotShortcutEnabled)
@@ -45,114 +84,109 @@ struct NextCapApp: App {
     @AppStorage(DefaultsKey.screenshotClipboardShortcutEnabled)
     private var clipboardShortcutEnabled = false
 
-    var body: some Scene {
-        let general = L10n.shared.s
-        MenuBarExtra {
-            let strings = FeatureStrings.screenshot(L10n.shared.language)
-            let recorder = FeatureStrings.recorder(L10n.shared.language)
-            let recent = FeatureStrings.recentCaptures(L10n.shared.language)
+    var body: some View {
+        let general = l10n.s
+        let strings = FeatureStrings.screenshot(l10n.language)
+        let recorder = FeatureStrings.recorder(l10n.language)
+        let recent = FeatureStrings.recentCaptures(l10n.language)
 
-            Button(strings.captureButton) {
-                ScreenCaptureService.shared.capture(initial: .screenshot)
+        Button(strings.captureButton) {
+            ScreenCaptureService.shared.capture(initial: .screenshot)
+        }
+        .menuShortcut(raw: captureShortcutRaw,
+                      enabled: captureShortcutEnabled,
+                      fallback: .screenshotDefault)
+
+        // 有上次选区时按该区域直接出图并打开就地编辑器（胶囊工具条），
+        // 不再多一步调框；没有记录时退化成一次普通截屏。
+        // 菜单内容不随静态记录刷新，因此不按有无记录置灰。
+        Button(strings.repeatLastRegion) {
+            ScreenCaptureService.shared.capture(initial: .screenshot, repeatLastRegion: true)
+        }
+        .menuShortcut(raw: repeatRegionShortcutRaw,
+                      enabled: repeatRegionShortcutEnabled,
+                      fallback: .screenshotRepeatRegionDefault)
+
+        Button(strings.scrollingCaptureTitle) {
+            ScreenCaptureService.shared.capture(initial: .scrolling)
+        }
+        .menuShortcut(raw: scrollingShortcutRaw,
+                      enabled: scrollingShortcutEnabled,
+                      fallback: .screenshotScrollingDefault)
+
+        Button(recorder.pageTitle) {
+            ScreenRecorderService.shared.toggle()
+        }
+        .menuShortcut(raw: recorderShortcutRaw,
+                      enabled: recorderShortcutEnabled,
+                      fallback: .screenRecorderDefault)
+
+        Button(strings.fullScreenShortcutTitle) {
+            ScreenshotService.shared.captureFullScreen()
+        }
+        .menuShortcut(raw: fullScreenShortcutRaw,
+                      enabled: fullScreenShortcutEnabled,
+                      fallback: .screenshotFullScreenDefault)
+
+        Divider()
+
+        Button(recent.title) {
+            RecentCaptureService.shared.showHistoryWindow()
+        }
+        .menuShortcut(raw: recentCapturesShortcutRaw,
+                      enabled: recentCapturesShortcutEnabled,
+                      fallback: .recentCapturesDefault)
+
+        Button(strings.editLastCapture) {
+            ScreenshotService.shared.openLastCapture()
+        }
+        .menuShortcut(raw: lastCaptureShortcutRaw,
+                      enabled: lastCaptureShortcutEnabled,
+                      fallback: .screenshotLastCaptureDefault)
+
+        Button(strings.editClipboardImage) {
+            ScreenshotService.shared.openClipboardImage()
+        }
+        .menuShortcut(raw: clipboardShortcutRaw,
+                      enabled: clipboardShortcutEnabled,
+                      fallback: .screenshotClipboardDefault)
+
+        Divider()
+
+        // 新版本是唯一需要用户主动知道的状态：给一条能直接安装的条目，
+        // 否则菜单栏应用没有任何提示场景。
+        if let release = updates.phase.release {
+            Button("\(strings.updateFound) v\(release.version)") {
+                updates.downloadAndInstall()
             }
-            .menuShortcut(raw: captureShortcutRaw,
-                          enabled: captureShortcutEnabled,
-                          fallback: .screenshotDefault)
-
-            // 有上次选区时按该区域直接出图并打开就地编辑器（胶囊工具条），
-            // 不再多一步调框；没有记录时退化成一次普通截屏。
-            // 菜单内容不随静态记录刷新，因此不按有无记录置灰。
-            Button(strings.repeatLastRegion) {
-                ScreenCaptureService.shared.capture(initial: .screenshot, repeatLastRegion: true)
-            }
-            .menuShortcut(raw: repeatRegionShortcutRaw,
-                          enabled: repeatRegionShortcutEnabled,
-                          fallback: .screenshotRepeatRegionDefault)
-
-            Button(strings.scrollingCaptureTitle) {
-                ScreenCaptureService.shared.capture(initial: .scrolling)
-            }
-            .menuShortcut(raw: scrollingShortcutRaw,
-                          enabled: scrollingShortcutEnabled,
-                          fallback: .screenshotScrollingDefault)
-
-            Button(recorder.pageTitle) {
-                ScreenRecorderService.shared.toggle()
-            }
-            .menuShortcut(raw: recorderShortcutRaw,
-                          enabled: recorderShortcutEnabled,
-                          fallback: .screenRecorderDefault)
-
-            Button(strings.fullScreenShortcutTitle) {
-                ScreenshotService.shared.captureFullScreen()
-            }
-            .menuShortcut(raw: fullScreenShortcutRaw,
-                          enabled: fullScreenShortcutEnabled,
-                          fallback: .screenshotFullScreenDefault)
-
             Divider()
-
-            Button(recent.title) {
-                RecentCaptureService.shared.showHistoryWindow()
-            }
-            .menuShortcut(raw: recentCapturesShortcutRaw,
-                          enabled: recentCapturesShortcutEnabled,
-                          fallback: .recentCapturesDefault)
-
-            Button(strings.editLastCapture) {
-                ScreenshotService.shared.openLastCapture()
-            }
-            .menuShortcut(raw: lastCaptureShortcutRaw,
-                          enabled: lastCaptureShortcutEnabled,
-                          fallback: .screenshotLastCaptureDefault)
-
-            Button(strings.editClipboardImage) {
-                ScreenshotService.shared.openClipboardImage()
-            }
-            .menuShortcut(raw: clipboardShortcutRaw,
-                          enabled: clipboardShortcutEnabled,
-                          fallback: .screenshotClipboardDefault)
-
+        } else if updates.phase == .working {
+            Button(strings.updateWorking) {}.disabled(true)
             Divider()
-
-            Button(general.panelSettings) {
-                // An accessory app never comes forward on its own: without
-                // this activation the settings window opens behind whatever
-                // app is frontmost and reads as a dead click. The history
-                // window orders itself front regardless; this one relies on
-                // the app being active.
-                NSApp.activate(ignoringOtherApps: true)
-                openWindow(id: "settings")
-            }
-
-            Divider()
-
-            Button(general.panelQuit) {
-                NSApp.terminate(nil)
-            }
-            .keyboardShortcut("q")
-        } label: {
-            Image(systemName: "square.on.square")
         }
 
-        Window(general.panelSettings, id: "settings") {
-            ScreenCaptureSettingsWindow()
-                .environmentObject(L10n.shared)
-                // Window creation lands a runloop turn or two after the menu
-                // action ran; activating here too keeps the window in front
-                // even when the scene already existed and was just raised.
-                .onAppear { NSApp.activate(ignoringOtherApps: true) }
+        Button(general.panelSettings) {
+            // An accessory app never comes forward on its own: without
+            // this activation the settings window opens behind whatever
+            // app is frontmost and reads as a dead click. The history
+            // window orders itself front regardless; this one relies on
+            // the app being active.
+            NSApp.activate(ignoringOtherApps: true)
+            openWindow(id: "settings")
         }
-        // The Mac's own Settings has no title text: the split runs to the very
-        // top of the window, so the toolbar strip never draws a full-width bar
-        // across the two columns.
-        .windowStyle(.hiddenTitleBar)
-        .windowResizability(.contentSize)
+
+        Divider()
+
+        Button(general.panelQuit) {
+            NSApp.terminate(nil)
+        }
+        .keyboardShortcut("q")
     }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var defaultsObserver: NSObjectProtocol?
+    private var updateTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Before anything reads a preference: an untouched setting must answer
@@ -187,6 +221,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(5))
             UpdateService.shared.autoCheckIfDue()
+        }
+        // 菜单栏应用可能几天不重开，只有启动检查的话用户永远收不到提示。
+        // 每小时看一眼（服务里再按一小时节流），发现新版本后菜单才挂得出条目。
+        updateTimer = Timer.scheduledTimer(withTimeInterval: 60 * 60, repeats: true) { _ in
+            Task { @MainActor in UpdateService.shared.checkWhenSurfaced() }
         }
 
         // Re-register hotkeys and surface states whenever any preference the

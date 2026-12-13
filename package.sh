@@ -49,7 +49,14 @@ PLIST
 # and other consumers (README, site, signing) can use the same files.
 cp Resources/NextCap.icns "$app/Contents/Resources/NextCap.icns"
 
-codesign --force --sign - "$app"
+# TCC（屏幕录制 / 辅助功能）的授权绑定在代码签名身份上：ad-hoc 签名每次构建都算
+# 另一个应用，更新后用户得重新授权。显式给了 CODE_SIGN_IDENTITY 就用它；否则在本机
+# 钥匙串里找那张稳定的自签名证书（建一次即可），都找不到才回退 ad-hoc。
+if [[ -z "${CODE_SIGN_IDENTITY:-}" ]]; then
+    CODE_SIGN_IDENTITY=$(security find-identity -p codesigning 2>/dev/null \
+        | sed -n 's/.*"\(NextCap Self Signed\)".*/\1/p' | head -n 1)
+fi
+codesign --force --sign "${CODE_SIGN_IDENTITY:--}" "$app"
 
 slices=$(lipo -archs "$app/Contents/MacOS/NextCap" | tr ' ' '+')
 codesign --verify --strict "$app" || exit 1
