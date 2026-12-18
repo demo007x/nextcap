@@ -1,3 +1,20 @@
+## v0.1.5
+
+### Added
+
+- The menu bar shows "Update available vX.Y.Z" when a newer release exists; clicking it installs, and the status icon switches to a download arrow
+- A menu bar app left running for days now checks for updates hourly, and opening the App pane checks right away
+- Clicks can be marked while recording: a ring appears at the pointer and is recorded with the video. Settings → General offers five colors and three motions (diffuse, pulse, flash)
+
+### Changed
+
+- Window recording captures the screen area the window occupies, so overlays on top of it (lookup toolbars, notifications, keycast) are recorded too; windows spanning displays still record on their own
+- Builds are signed with a stable certificate, so screen recording and accessibility permissions survive updates
+
+### Fixed
+
+- A pending update is no longer replaced by a spinner during a re-check, and a failed check keeps the earlier result
+
 ## v0.1.4
 
 ### Changed
