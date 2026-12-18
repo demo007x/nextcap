@@ -46,6 +46,7 @@ final class ScreenRecorderService: ObservableObject {
                                     category: "recorder")
     private var starting = false
     private var indicator: RecorderIndicator?
+    private var clickHighlight: RecorderClickHighlight?
     private var pendingRegion: RecorderSupport.Region?
     private var countdownTimer: Timer?
     private var countdownRemaining = 0
@@ -159,6 +160,14 @@ final class ScreenRecorderService: ObservableObject {
                         restartTooltip: strings.startButton,
                         stopTooltip: strings.stopButton,
                         discardTooltip: strings.discardButton)
+        // 点击反馈要在录制流启动前就上屏：SCK 启动时才把本应用的普通窗口列进
+        // 保留名单，之后再创建的窗口不会出现在画面里。
+        let highlight = RecorderClickHighlight()
+        highlight.show(over: region) { [weak self] in
+            guard let self else { return false }
+            return self.isRecording && !self.isPaused
+        }
+        clickHighlight = highlight
         RecorderWriter.prepare(url: url, pixelSize: region.pixelSize,
                                frameRate: Self.takeFrameRate) { [weak self] writer in
             Task { @MainActor [weak self] in
@@ -268,6 +277,8 @@ final class ScreenRecorderService: ObservableObject {
         removeEscapeHandlers()
         indicator?.hide()
         indicator = nil
+        clickHighlight?.hide()
+        clickHighlight = nil
         let session = self.session
         self.session = nil
         let url = takeURL
@@ -310,6 +321,8 @@ final class ScreenRecorderService: ObservableObject {
         countdownTimer = nil
         indicator?.hide()
         indicator = nil
+        clickHighlight?.hide()
+        clickHighlight = nil
         if let url = takeURL { try? FileManager.default.removeItem(at: url) }
         takeURL = nil
         QuickToolHUD.show(icon: "record.circle", message: strings.recordFailed)
@@ -326,6 +339,8 @@ final class ScreenRecorderService: ObservableObject {
         removeEscapeHandlers()
         indicator?.hide()
         indicator = nil
+        clickHighlight?.hide()
+        clickHighlight = nil
         if let url = takeURL { try? FileManager.default.removeItem(at: url) }
         takeURL = nil
     }
@@ -351,6 +366,8 @@ final class ScreenRecorderService: ObservableObject {
         removeEscapeHandlers()
         indicator?.hide()
         indicator = nil
+        clickHighlight?.hide()
+        clickHighlight = nil
         let session = self.session
         self.session = nil
         let url = takeURL

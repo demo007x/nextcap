@@ -97,6 +97,8 @@ enum EditorSelfTest {
         testInlineKeysAndExport()
         testWindowRules()
         testWindowHoverPunch()
+        testWindowRecordCrop()
+        testClickHighlightOptions()
         testRecorderGIF()
         testRecorderPlayhead()
         clipboard.restore()
@@ -935,6 +937,34 @@ enum EditorSelfTest {
         check("W1d 没有悬停窗口时整屏压暗",
               ScreenshotSupport.punchedWindow(hovered: nil, pressed: nil,
                                               isDragging: false) == nil)
+    }
+
+    /// 窗口录制按窗口矩形裁显示器画面，浮层才会入镜；跨屏/出屏时退回只取窗口。
+    private static func testWindowRecordCrop() {
+        let screen = CGRect(x: 0, y: 0, width: 2560, height: 1440)
+        check("R1 完整落在屏内的窗口按显示器裁切",
+              RecorderSupport.windowFitsDisplay(
+                window: CGRect(x: 100, y: 100, width: 800, height: 600), display: screen))
+        check("R1b 跨屏或出屏的窗口退回只取窗口",
+              !RecorderSupport.windowFitsDisplay(
+                window: CGRect(x: 2400, y: 100, width: 800, height: 600), display: screen)
+              && !RecorderSupport.windowFitsDisplay(
+                window: CGRect(x: -50, y: 100, width: 800, height: 600), display: screen))
+    }
+
+    /// 点击特效的选项：样式与颜色枚举齐全，默认值已注册（不读用户当前选择）。
+    private static func testClickHighlightOptions() {
+        check("C1 点击特效提供三种样式",
+              ClickHighlightStyle.allCases.count == 3)
+        check("C1b 点击特效提供五种颜色",
+              ClickHighlightColor.allCases.count == 5)
+        check("C1c 点击特效的默认值已注册",
+              UserDefaults.standard.object(forKey: DefaultsKey.recorderClickHighlightEnabled) != nil
+              && UserDefaults.standard.object(forKey: DefaultsKey.recorderClickHighlightColor) != nil
+              && UserDefaults.standard.object(forKey: DefaultsKey.recorderClickHighlightStyle) != nil)
+        check("C1d 只有胶囊与描边被排除，点击层留在画面里",
+              RecorderSupport.exceptedOwnWindowIDs(ownWindowIDs: [7, 8, 9],
+                                                   protectedWindowIDs: [8]) == [7, 9])
     }
 
     /// The GIF pieces are pure enough to check headlessly: the writer's own

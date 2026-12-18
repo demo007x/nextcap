@@ -60,11 +60,10 @@ final class RecorderCaptureEngine: NSObject {
         }
         guard !isCancelled() else { return .streamFailed }
 
-        let preparedFilter: SCContentFilter? = Self.filter(
-            for: region,
-            in: content,
-            excluding: excludedWindowNumbers)
-        guard let filter = preparedFilter else { return .noContent }
+        guard let prepared = Self.prepare(for: region,
+                                          in: content,
+                                          excluding: excludedWindowNumbers)
+        else { return .noContent }
 
         let configuration = SCStreamConfiguration()
         configuration.width = Int(region.pixelRect.width)
@@ -73,10 +72,10 @@ final class RecorderCaptureEngine: NSObject {
                                                     timescale: CMTimeScale(frameRate))
         configuration.pixelFormat = kCVPixelFormatType_32BGRA
         configuration.colorSpaceName = CGColorSpace.sRGB
-        // An independent window keeps the output dimensions chosen when the
+        // An isolated window keeps the output dimensions chosen when the
         // recording starts; scaling makes later resizes follow instead of
         // leaving an empty frame.
-        configuration.scalesToFit = region.windowID != nil
+        configuration.scalesToFit = !prepared.cropsDisplay
         configuration.preservesAspectRatio = true
         configuration.captureResolution = .best
         // The GIF is a picture format the system pointer would only clutter.
@@ -85,11 +84,11 @@ final class RecorderCaptureEngine: NSObject {
         // Shadows belong to the desktop, not to the thing being recorded.
         configuration.ignoreShadowsDisplay = true
         configuration.ignoreShadowsSingleWindow = true
-        if region.windowID == nil {
+        if prepared.cropsDisplay {
             configuration.sourceRect = Self.sourceRect(for: region)
         }
 
-        let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
+        let stream = SCStream(filter: prepared.filter, configuration: configuration, delegate: self)
         do {
             try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
             guard !isCancelled() else { return .streamFailed }
@@ -153,15 +152,42 @@ final class RecorderCaptureEngine: NSObject {
 
     // MARK: - Filter
 
-    private static func filter(for region: RecorderSupport.Region,
-                               in content: SCShareableContent,
-                               excluding windowNumbers: [Int]) -> SCContentFilter? {
+    /// Which filter to record with, and whether the pixels come from the
+    /// display (cropped to the region) or from one isolated window.
+    private struct PreparedCapture {
+        let filter: SCContentFilter
+        let cropsDisplay: Bool
+    }
+
+    private static func prepare(for region: RecorderSupport.Region,
+                                in content: SCShareableContent,
+                                excluding windowNumbers: [Int]) -> PreparedCapture? {
+        let display = content.displays.first { $0.displayID == region.displayID }
         if let windowID = region.windowID,
            let window = content.windows.first(where: { $0.windowID == windowID }) {
-            return SCContentFilter(desktopIndependentWindow: window)
+            // 录窗口时按窗口矩形去裁显示器画面：盖在窗口上的东西（划词工具条、
+            // 通知、键帽）也是这次录制的一部分。只在该窗口完整落在这一块屏幕里时
+            // 这么做——跨屏或有一半在屏外时，裁切会丢内容，退回只取该窗口。
+            if let display, RecorderSupport.windowFitsDisplay(window: window.frame,
+                                                              display: display.frame),
+               let filter = displayFilter(display: display, in: content,
+                                          excluding: windowNumbers) {
+                return PreparedCapture(filter: filter, cropsDisplay: true)
+            }
+            return PreparedCapture(filter: SCContentFilter(desktopIndependentWindow: window),
+                                   cropsDisplay: false)
         }
-        guard let display = content.displays.first(where: { $0.displayID == region.displayID })
+        guard let display,
+              let filter = displayFilter(display: display, in: content,
+                                         excluding: windowNumbers)
         else { return nil }
+        return PreparedCapture(filter: filter, cropsDisplay: true)
+    }
+
+    /// The display's composition without this app's own chrome.
+    private static func displayFilter(display: SCDisplay,
+                                      in content: SCShareableContent,
+                                      excluding windowNumbers: [Int]) -> SCContentFilter? {
         let excluded = Set(windowNumbers.map { CGWindowID($0) })
         let ownPID = NSRunningApplication.current.processIdentifier
         let ownWindows = content.windows.filter { $0.owningApplication?.processID == ownPID }

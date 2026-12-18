@@ -789,6 +789,10 @@ enum DefaultsKey {
     static let recorderGIFFrameRate = "recorderGIFFrameRate"
     static let recorderEditorPresets = "recorderEditorPresets"
     static let recorderSharingEnabled = "recorderSharingEnabled"
+    /// 录制时的点击反馈：开关、光圈颜色、动画样式。
+    static let recorderClickHighlightEnabled = "recorderClickHighlightEnabled"
+    static let recorderClickHighlightColor = "recorderClickHighlightColor"
+    static let recorderClickHighlightStyle = "recorderClickHighlightStyle"
     static let panelUtilityScreenRecorder = "panelUtilityScreenRecorder"
     static let panelUtilityPortManager = "panelUtilityPortManager"
 
@@ -1047,6 +1051,9 @@ enum Defaults {
         DefaultsKey.recentCapturesShortcut: GlobalShortcut.recentCapturesDefault.storageValue,
         DefaultsKey.recentCapturesShortcutEnabled: true,
         DefaultsKey.recorderMicrophone: false,
+        DefaultsKey.recorderClickHighlightEnabled: true,
+        DefaultsKey.recorderClickHighlightColor: ClickHighlightColor.white.rawValue,
+        DefaultsKey.recorderClickHighlightStyle: ClickHighlightStyle.ring.rawValue,
         DefaultsKey.recorderCountdown: 3,
         DefaultsKey.recorderShortcut: GlobalShortcut.screenRecorderDefault.storageValue,
         DefaultsKey.recorderShortcutEnabled: true,

@@ -41,6 +41,11 @@ struct RecorderCaptureLifecycle {
 }
 
 extension RecorderSupport {
+    /// 窗口完整落在这一块屏幕里，才按它的矩形去裁显示器画面（这样盖在上面的
+    /// 浮层也会入镜）；跨屏或有一半在屏外时裁切会丢内容，只能退回只取该窗口。
+    static func windowFitsDisplay(window: CGRect, display: CGRect) -> Bool {
+        display.contains(window)
+    }
     /// Every window of ours stays in the recording except the chrome the
     /// recorder puts on screen itself — the region outline and the pill.
     static func exceptedOwnWindowIDs(ownWindowIDs: Set<CGWindowID>,

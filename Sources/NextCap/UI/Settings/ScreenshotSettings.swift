@@ -48,6 +48,12 @@ struct ScreenshotCaptureSettings: View {
     @AppStorage(DefaultsKey.screenshotFileNumberNext) private var nextNumber = 1
     @AppStorage(DefaultsKey.screenshotIncludePointer) private var includePointer = false
     @AppStorage(DefaultsKey.screenshotHighlightWindows) private var highlightWindows = true
+    @AppStorage(DefaultsKey.recorderClickHighlightEnabled)
+    private var clickHighlightEnabled = true
+    @AppStorage(DefaultsKey.recorderClickHighlightColor)
+    private var clickHighlightColor = ClickHighlightColor.white.rawValue
+    @AppStorage(DefaultsKey.recorderClickHighlightStyle)
+    private var clickHighlightStyle = ClickHighlightStyle.ring.rawValue
     @AppStorage(DefaultsKey.screenshotLoupeStartsOn) private var loupeStartsOn = false
     @AppStorage(DefaultsKey.screenshotLoupeRememberZoom) private var rememberLoupeZoom = false
     @AppStorage(DefaultsKey.screenshotLoupeDefaultZoom) private var loupeDefaultZoom = 1.0
@@ -252,6 +258,57 @@ struct ScreenshotCaptureSettings: View {
                     SettingsSwitch(title: strings.previewFocusToggle,
                                    caption: strings.previewFocusCaption,
                                    isOn: $previewTakesFocus)
+                }
+            }
+
+            recorderClickHighlightCard
+        }
+    }
+
+    /// 屏幕录制的点击反馈：开关、光圈颜色、动画样式。录制时画在光标处并一起录进画面。
+    private var recorderClickHighlightCard: some View {
+        let recorder = FeatureStrings.recorder(l10n.language)
+        return SettingsCard {
+            SettingsRow {
+                SettingsSwitch(title: recorder.clickRingToggle,
+                               isOn: $clickHighlightEnabled)
+            }
+            if clickHighlightEnabled {
+                SettingsSeparator()
+                SettingsRow {
+                    SettingsControlRow(recorder.clickRingColorLabel) {
+                        HStack(spacing: 10) {
+                            ForEach(ClickHighlightColor.allCases) { option in
+                                Button {
+                                    clickHighlightColor = option.rawValue
+                                } label: {
+                                    Circle()
+                                        .fill(Color(nsColor: option.nsColor))
+                                        .frame(width: 16, height: 16)
+                                        .overlay(Circle().strokeBorder(.primary.opacity(
+                                            clickHighlightColor == option.rawValue ? 0.9 : 0.15),
+                                            lineWidth: clickHighlightColor == option.rawValue ? 2 : 1))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+                SettingsSeparator()
+                SettingsRow {
+                    SettingsControlRow(recorder.clickRingStyleLabel) {
+                        Picker(recorder.clickRingStyleLabel, selection: $clickHighlightStyle) {
+                            Text(recorder.clickRingStyleRing)
+                                .tag(ClickHighlightStyle.ring.rawValue)
+                            Text(recorder.clickRingStylePulse)
+                                .tag(ClickHighlightStyle.pulse.rawValue)
+                            Text(recorder.clickRingStyleSpark)
+                                .tag(ClickHighlightStyle.spark.rawValue)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .settingsSegmentedControl()
+                    }
                 }
             }
         }
