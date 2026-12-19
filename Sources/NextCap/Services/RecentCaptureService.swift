@@ -20,7 +20,12 @@ final class RecentCaptureService: NSObject, ObservableObject, NSWindowDelegate {
     @Published var selectedID: UUID?
     /// 大图预览正在看的那一条（nil = 网格视图）。放服务层是为了让键盘
     /// 监视器知道当前在哪一层：预览里 Esc 只退预览、⏎ 拷贝这一张。
-    @Published var previewingID: UUID?
+    @Published var previewingID: UUID? {
+        didSet { previewOpenedAt = previewingID == nil ? nil : Date() }
+    }
+    /// 预览是哪一刻铺开的。双击的判定要靠它：网格上的第一下立刻开预览，
+    /// 第二下被预览接住，只有"紧跟着上次打开"的连击才算双击。
+    private var previewOpenedAt: Date?
     /// +1 when the preview steps forward, -1 backward, 0 when it opens fresh.
     /// The preview reads this to slide the new picture in from that side.
     @Published var previewStepDirection = 0
@@ -210,6 +215,20 @@ final class RecentCaptureService: NSObject, ObservableObject, NSWindowDelegate {
                 // palette before the button could act (issue #3380).
                 if event.window !== panel, event.window?.sheetParent !== panel {
                     self?.hideHistoryWindow()
+                    return event
+                }
+                // 双击网格里的截图 = 直接进编辑器。第一下已经把预览铺满整窗，
+                // 第二下只能落在预览上，瓦片再也收不到它；这里按系统给的
+                // clickCount 把这一下还原成双击。只在"刚打开预览"的连击里
+                // 生效，之后在预览里的双击仍按单击处理（点空白退网格）。
+                if let self, event.type == .leftMouseDown,
+                   Self.doubleClickContinuesPreview(clickCount: event.clickCount,
+                                                    openedAt: self.previewOpenedAt,
+                                                    now: Date()),
+                   let entry = self.previewingEntry, entry.kind == .screenshot {
+                    self.previewingID = nil
+                    self.editScreenshot(entry)
+                    return nil
                 }
                 return event
             }
@@ -351,6 +370,22 @@ final class RecentCaptureService: NSObject, ObservableObject, NSWindowDelegate {
 
     private var selectedEntry: RecentCaptureEntry? {
         entries.first { $0.id == selectedID }
+    }
+
+    private var previewingEntry: RecentCaptureEntry? {
+        entries.first { $0.id == previewingID }
+    }
+
+    /// 这一下算不算"上一张开预览的那次双击的第二下"。
+    /// 判据只有两条：系统说这是第二下（clickCount ≥ 2），且预览刚铺开不到
+    /// 一个双击间隔。用系统给的间隔而不是自定阈值，与用户在系统设置里调的
+    /// 双击速度保持一致；超出这个窗口就不再升级，免得过一会儿在预览里随手
+    /// 双击也会跳进编辑器。
+    static func doubleClickContinuesPreview(clickCount: Int,
+                                            openedAt: Date?,
+                                            now: Date) -> Bool {
+        guard clickCount >= 2, let openedAt else { return false }
+        return now.timeIntervalSince(openedAt) <= NSEvent.doubleClickInterval
     }
 
     /// 删除选中条目后把选中交给相邻行（末行则交给新末行），列表不会悬空。

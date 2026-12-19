@@ -9,9 +9,11 @@
 // so the pictures get the room and nothing else competes with them.
 // Clicking a tile opens it large in the same window with the actions under
 // it, so a capture can be checked at full size before acting on it.
+// Double-clicking a screenshot goes straight to the editor.
 // Keyboard: arrows move over the grid, ⏎/space opens, ⏎ again copies,
 // ⌫ removes, Esc steps back (RecentCaptureService.handleHistoryKey).
 
+import AppKit
 import SwiftUI
 
 struct RecentCapturesWindowView: View {
@@ -204,9 +206,15 @@ private struct RecentCaptureTileView: View {
             }
             .lineLimit(1)
         }
-        // 只留点击：SwiftUI 里 onDrag 与 onTapGesture 同挂一处会互相抢
+        // 只留单击：SwiftUI 里 onDrag 与 onTapGesture 同挂一处会互相抢
         // mouseDown，单击时而打开时而只选中（实测复现）。瓦片的第一职责
         // 是"点开看大图"，拖拽让位；需要把图交出去用预览里的分享/拷贝。
+        //
+        // 这里**不能**再挂 `.onTapGesture(count: 2)`：同挂单击与双击时，
+        // SwiftUI 要等一个双击间隔才敢发单击，点开大图会白等半秒。双击由
+        // 预览侧接住——第一下开预览、第二下落在预览上，服务里的鼠标监视器
+        // 按 clickCount 把它还原成"双击直接进编辑器"（见
+        // RecentCaptureService.doubleClickContinuesPreview）。
         .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .onTapGesture {
             recent.selectedID = entry.id

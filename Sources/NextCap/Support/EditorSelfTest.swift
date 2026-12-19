@@ -86,6 +86,7 @@ enum EditorSelfTest {
         testAppChromeSettings()
         testShortcutSettingsCoverage()
         testRepeatLastRegion()
+        testRecentCaptureClicks()
         testInlineReframe()
         testAutomaticScrollTarget()
         testScrollForwarding()
@@ -268,6 +269,27 @@ enum EditorSelfTest {
                                                  screenFrame: screen)
         check("Q1 重复选区回到同一区域",
               anchor == CGRect(x: 120, y: 420, width: 640, height: 400))
+    }
+
+    /// 网格上的双击直接进编辑器，但单击开预览不能为此付等待代价：单击立刻
+    /// 开预览，只有紧跟着打开预览的那一下（系统的 clickCount 与双击间隔）
+    /// 才算双击。这两条一起决定"点开大图"和"双击编辑"能不能同时成立。
+    private static func testRecentCaptureClicks() {
+        let now = Date()
+        let justOpened = now.addingTimeInterval(-0.05)
+        let longAgo = now.addingTimeInterval(-(NSEvent.doubleClickInterval + 1))
+        check("CL1 单击只开预览，不升级成编辑",
+              !RecentCaptureService.doubleClickContinuesPreview(
+                clickCount: 1, openedAt: justOpened, now: now))
+        check("CL2 刚打开预览时的第二下就是双击",
+              RecentCaptureService.doubleClickContinuesPreview(
+                clickCount: 2, openedAt: justOpened, now: now))
+        check("CL3 过了双击间隔的第二下不再算双击",
+              !RecentCaptureService.doubleClickContinuesPreview(
+                clickCount: 2, openedAt: longAgo, now: now))
+        check("CL4 预览没开过就没有可升级的双击",
+              !RecentCaptureService.doubleClickContinuesPreview(
+                clickCount: 2, openedAt: nil, now: now))
     }
 
     /// 拖动边框换了取景：画布换成新位置的裁切、画在框里的标注留下，按旧像素
