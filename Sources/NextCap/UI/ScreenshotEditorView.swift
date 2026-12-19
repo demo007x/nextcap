@@ -1116,7 +1116,11 @@ struct ScreenshotEditorView: View {
 
         // The checkerboard shows where the picture is transparent. With a
         // backdrop on, the export shows the backdrop there, and so does this.
-        let showsChecker = !model.showsBackdrop
+        // While the frame is being dragged the canvas paints nothing at all, so
+        // the mask's still shows through the hole: an opaque checker there
+        // would turn the screen into a grid for the length of the drag.
+        let hidesPixels = model.hidesPixels
+        let showsChecker = !model.showsBackdrop && !hidesPixels
         if showsChecker {
             cg.setFillColor(ScreenshotCanvasExpansionPreview.checker)
             cg.fill(imageRect)
@@ -1134,7 +1138,10 @@ struct ScreenshotEditorView: View {
             $0.tool == .pixelate || (showsChecker && $0.tool == .spotlight)
         }
         if isolatesContent { cg.beginTransparencyLayer(auxiliaryInfo: nil) }
-        if let cardPath {
+        if hidesPixels {
+            // Nothing of the capture is painted; the annotations below still
+            // are, so marks stay on the frame as it slides.
+        } else if let cardPath {
             cg.saveGState()
             cg.addPath(cardPath)
             cg.clip()

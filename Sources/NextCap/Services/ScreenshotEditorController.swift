@@ -612,6 +612,29 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         zoomOverride = min(max(zoom, Self.zoomRange.lowerBound), Self.zoomRange.upperBound)
     }
 
+    /// 拖动边框期间画布不画已拍的像素：遮罩洞里的冻结画面透出来，屏幕上就是
+    /// 选框在动、内容不动。标注照常画，松手后再换上新取景。
+    @Published var hidesPixels = false
+
+    /// 边框落定后的新取景：像素换成新位置的裁切。画在框里的标注留下来——拖动
+    /// 时它们就跟着框走，屏幕上看不出跳变；撤销历史绑在旧像素上，跨取景撤销
+    /// 没有意义，连同按旧坐标算出来的模糊缓存、识别结果一起清掉。
+    func reframeInline(to image: CGImage) {
+        baseImage = image
+        pixelated = [:]
+        softBlurred = [:]
+        textRuns = nil
+        textWords = []
+        selectedWordIndexes = []
+        textSelectionAnchor = nil
+        qrReading = nil
+        cropDraft = nil
+        cropLoupePoint = nil
+        undoStack.removeAll()
+        redoStack.removeAll()
+        refreshDirtyState()
+    }
+
     func pasteImage(_ image: CGImage) -> Bool {
         guard ScreenshotCanvasSupport.validSize(CGSize(width: image.width, height: image.height))
         else { return false }
@@ -1605,6 +1628,10 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
     /// The borderless pinned surface cannot host the discard-confirmation
     /// alert, so close requests pass straight through.
     private(set) var isInline = false
+    /// 松手立起编辑面但还没出图：这个状态下复制 / 保存 / 贴图 / 分享才算一次截屏。
+    private var isAwaitingCapture = false
+    /// 松手那一刻这张图的原始描述，登记时用它保持合成标记与来源格式。
+    private var pendingCapture: ScreenshotSelectionController.Capture?
     /// 自测观察点：就地工具条各部分的实测位置，窗口内容坐标（原点在左上角）。
     struct InlineLayoutProbe {
         var canvas: CGRect?
@@ -1814,8 +1841,10 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
     /// filter already excludes them (they are protected for the whole run),
     /// so the masked screen never touches the live desktop in between.
     func startScrollingCapture() {
-        guard let region = inlineRecorderRegion() else { return }
-        ScreenshotService.shared.receiveUnifiedScrollingRegion(region, backdrop: backdropImage)
+        guard let region = inlineRecorderRegion(),
+              ScreenshotService.shared.receiveUnifiedScrollingRegion(region,
+                                                                    backdrop: backdropImage)
+        else { return }
         discardAndClose()
     }
 
@@ -1823,13 +1852,15 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
     /// countdown, then the pill takes over. The recorder's guide goes up
     /// first, painting the frozen still this editor's mask was showing, and
     /// the editor's windows leave in the same call — the same hand-off rule
-    /// as the release.
+    /// as the release. A start that is refused keeps the editor up: closing it
+    /// anyway would take the frame away and leave nothing behind.
     @MainActor
     func startRecordingCapture() {
-        guard let region = inlineRecorderRegion() else { return }
-        ScreenRecorderService.shared.record(region,
-                                            audioOptions: RecorderSelectionAudioOptions(),
-                                            backdrop: backdropImage)
+        guard let region = inlineRecorderRegion(),
+              ScreenRecorderService.shared.record(region,
+                                                 audioOptions: RecorderSelectionAudioOptions(),
+                                                 backdrop: backdropImage)
+        else { return }
         discardAndClose()
     }
 
@@ -1859,13 +1890,53 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
 
     // MARK: Moving the region
 
-    /// Dragging the border carries the whole captured card — frame and pixels
-    /// together — to a new spot over the frozen screen. The selection's mask
-    /// hole follows, so no part of the old frame is left bright behind.
+    /// 松手时还没有出图：画布不画拍到的像素，遮罩里的冻结画面从洞里透出来，
+    /// 屏幕上看到的就是一个可以挪的框。工具条照常可用，第一次真正输出这张图时
+    /// 才把它登记成一次截屏（`commitPendingCaptureIfNeeded`）。
+    func beginPendingCapture(_ capture: ScreenshotSelectionController.Capture) {
+        isAwaitingCapture = true
+        pendingCapture = capture
+        syncCanvasPixels()
+    }
+
+    /// 画布该不该留空：就地编辑、有冻结帧、而且还没出图或正在拖框时留空。整窗
+    /// 编辑器没有遮罩垫底，关掉冻结时也没有静止画面可以透出来，那时照旧画像素。
+    private func syncCanvasPixels() {
+        model.hidesPixels = ScreenshotSupport.inlineCanvasStaysBlank(
+            hasFrozenBackdrop: backdropImage != nil,
+            isInline: isInline,
+            pendingConfirm: isAwaitingCapture,
+            movingFrame: isMovingInlineRegion)
+    }
+
+    /// 待确认的图终于出了：登记成一次截屏——最近捕获、图库与菜单栏提示都在这一刻。
+    /// 登记用的仍是松手那一刻的原始描述（调试/自测的合成标记、来源格式都跟着）。
+    private func commitPendingCaptureIfNeeded() {
+        guard let pending = pendingCapture else { return }
+        pendingCapture = nil
+        isAwaitingCapture = false
+        syncCanvasPixels()
+        ScreenshotService.shared.registerDeferredCapture(
+            ScreenshotSelectionController.Capture(
+                image: model.baseImage,
+                scale: pending.scale,
+                anchorRect: inlineRegion ?? pending.anchorRect,
+                backdropImage: pending.backdropImage,
+                sourceFormat: pending.sourceFormat,
+                synthetic: pending.synthetic,
+                isScrolling: pending.isScrolling))
+    }
+
+    /// Dragging the border slides the frame over the frozen screen: the window
+    /// and the mask's hole move, the pixels stay where they are — the mask's
+    /// still shows through the hole while the canvas stops painting, so the
+    /// screen reads as a frame sliding rather than a picture being carried.
+    /// On release the canvas re-crops to where the frame landed.
     func beginInlineRegionMove() {
         guard isInline else { return }
         inlineMoveStartRegion = inlineRegion
         isMovingInlineRegion = true
+        syncCanvasPixels()
     }
 
     func moveInlineRegion(by translation: CGSize) {
@@ -1886,13 +1957,32 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
 
     func endInlineRegionMove() {
         guard isMovingInlineRegion else { return }
-        defer { isMovingInlineRegion = false }
+        defer {
+            isMovingInlineRegion = false
+            syncCanvasPixels()
+        }
         guard let start = inlineMoveStartRegion else { return }
         inlineMoveStartRegion = nil
         guard let region = inlineRegion, region != start else { return }
         // 事件可能被合并：松手前再对一次洞，免得最后一帧的窗口位移没有
         // 对应的遮罩更新，松手后留下旧洞口的亮块。
         updateInlineMaskHole(region)
+        reframeInlineCapture(region)
+    }
+
+    /// 边框落定后按新位置从冻结帧重新取景：这一步只换下画布要画的像素，屏幕上
+    /// 一直显示的就是这块冻结画面，所以看不见任何裁切动作。
+    private func reframeInlineCapture(_ region: CGRect) {
+        guard let backdrop = backdropImage, let screen = inlineScreen() else { return }
+        let pixelRect = ScreenshotSupport.imagePixelRect(
+            fromView: ScreenshotSupport.flippedViewRect(fromCocoa: region,
+                                                        screenFrame: screen.frame),
+            viewSize: screen.frame.size,
+            imageSize: CGSize(width: backdrop.width, height: backdrop.height))
+        let display = CGRect(x: 0, y: 0, width: backdrop.width, height: backdrop.height)
+        let clamped = pixelRect.integral.intersection(display)
+        guard !clamped.isEmpty, let crop = backdrop.cropping(to: clamped) else { return }
+        model.reframeInline(to: crop)
     }
 
     private func inlineScreen() -> NSScreen? {
@@ -2263,6 +2353,7 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
     /// system share sheet.
     func shareFile() -> URL? {
         guard let export = model.exportImage() else { return nil }
+        commitPendingCaptureIfNeeded()
         return ScreenshotService.temporaryExportFile(image: export.image, scale: export.scale,
                                                      strings: strings, preferredFormat: sourceFormat)
     }
@@ -2277,6 +2368,7 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
             NSSound.beep()
             return false
         }
+        commitPendingCaptureIfNeeded()
         guard Self.copyImage(export, fileNamePrefix: strings.fileNamePrefix) else {
             NSSound.beep()
             return false
@@ -2370,6 +2462,7 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
         guard let export = model.exportImage(),
               let file = ScreenshotImageFile.encode(export, preferredFormat: sourceFormat)
         else { return }
+        commitPendingCaptureIfNeeded()
         let (url, consumedNumber) = ScreenshotService.saveDestination(
             strings: strings, fileExtension: file.format.fileExtension)
         do {
@@ -2399,6 +2492,7 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
             guard let self, response == .OK, let url = panel.url else { return }
             do {
                 try file.data.write(to: url, options: .atomic)
+                self.commitPendingCaptureIfNeeded()
                 self.model.markExported()
                 self.window?.close()
             } catch {
@@ -2413,6 +2507,7 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
         guard let export = model.exportImage(),
               let file = ScreenshotImageFile.encode(export, preferredFormat: sourceFormat)
         else { return }
+        commitPendingCaptureIfNeeded()
         let name = ScreenshotSupport.fileName(prefix: strings.fileNamePrefix, date: Date(),
                                              fileExtension: file.format.fileExtension)
         guard ShelfService.shared.shelveGeneratedFile(file.data, named: name) != nil else {
@@ -2427,6 +2522,7 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
     /// Pinning snapshots the current export and leaves the editor open.
     func pin() {
         guard let export = model.exportImage(withBackdrop: false) else { return }
+        commitPendingCaptureIfNeeded()
         ScreenshotPinController.shared.pin(image: export.image, scale: export.scale)
         // The pin belongs to the capture act: left at its own level it would
         // land under the in-place mask and wait there, unreachable, for the

@@ -35,6 +35,9 @@ final class ScreenshotSelectionController {
         /// the original region, so the editor shows it in a card beside the
         /// region instead of pinning it onto the region's pixels.
         var isScrolling = false
+        /// 松手还不算截屏：就地编辑面立起来，但不出图——最近捕获、图库、剪贴板
+        /// 都要等到按下工具栏里的复制 / 保存 / 贴图 / 分享那一刻。
+        var awaitingConfirm = false
     }
 
     /// What the caller wants out of the same gesture. The screenshot tool
@@ -230,6 +233,13 @@ final class ScreenshotSelectionController {
         case .screenshot, .text: return .image
         case .none: return baseMode
         }
+    }
+
+    /// 静帧截图（截图工具、全屏截图）：松手只把编辑面立起来，出图与登记都等
+    /// 工具条上按下复制 / 保存 / 贴图 / 分享的那一刻。录制与滚动截图有自己的
+    /// 会话，选中的工具就是意图，松手即开始——它们不该先弹一层截图工具条。
+    private var awaitsConfirm: Bool {
+        activeMode == .image && !scrollingCaptureEnabled && activeTool != .text
     }
 
     func begin(completion: @escaping (Outcome) -> Void) {
@@ -702,6 +712,11 @@ final class ScreenshotSelectionController {
               viewRect.width >= 1, viewRect.height >= 1 else { return }
         markCapturePending()
         Self.lastRegion = (panel.displayID, viewRect)
+        // 框定了但还没动作：编辑面立起来，截图 / 滚动截图 / 录制都在工具条上按。
+        if awaitsConfirm, panel.frozenImage != nil {
+            finishFrozenCrop(at: viewRect, on: panel)
+            return
+        }
         if scrollingCaptureEnabled {
             finish(.scrollingRegion(region(fromView: viewRect, on: panel, windowID: nil),
                                     backdrop: panel.frozenImage))
@@ -755,11 +770,13 @@ final class ScreenshotSelectionController {
             finish(.failed)
             return
         }
-        finish(.captured(Capture(
+        var capture = Capture(
             image: cropped,
             scale: panel.pixelScale,
             anchorRect: anchorRect(forPixelRect: pixelRect, on: panel),
-            backdropImage: panel.frozenImage)))
+            backdropImage: panel.frozenImage)
+        capture.awaitingConfirm = awaitsConfirm
+        finish(.captured(capture))
     }
 
     fileprivate func confirmWindow(_ windowID: CGWindowID,
@@ -809,8 +826,13 @@ final class ScreenshotSelectionController {
 
     fileprivate func captureFullDisplay(on panel: ScreenshotOverlayPanel) {
         markCapturePending()
+        let whole = CGRect(origin: .zero, size: panel.screenFrame.size)
+        // 整屏也是同一套：先把编辑面立起来，按下 ✓（或录制 / 滚动）才真的动作。
+        if awaitsConfirm, panel.frozenImage != nil {
+            finishFrozenCrop(at: whole, on: panel)
+            return
+        }
         if activeMode == .geometry {
-            let whole = CGRect(origin: .zero, size: panel.screenFrame.size)
             let selected = region(fromView: whole, on: panel, windowID: nil)
             finish(scrollingCaptureEnabled
                        ? .scrollingRegion(selected, backdrop: panel.frozenImage)
@@ -891,9 +913,11 @@ final class ScreenshotSelectionController {
                 }
                 image = cropped
             }
-            self.finish(.captured(Capture(image: image,
-                                          scale: scale,
-                                          anchorRect: anchorRect)))
+            var capture = Capture(image: image,
+                                  scale: scale,
+                                  anchorRect: anchorRect)
+            capture.awaitingConfirm = self.awaitsConfirm
+            self.finish(.captured(capture))
         }
     }
 

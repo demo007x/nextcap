@@ -175,6 +175,8 @@ enum ScreenshotSupport {
                                      screenshotIncludePointer: Bool,
                                      screenshotHideNextCapWindows: Bool)
         -> UnifiedCapturePolicy {
+        // 滚动截图要看着页面实时滚动，留住实时画面；其余工具都先冻结，松手后
+        // 那块静止画面对得上。
         UnifiedCapturePolicy(
             freeze: tool == .scrolling ? false : tool == .screenshot ? screenshotFreeze : true,
             includePointer: tool == .screenshot && screenshotIncludePointer,
@@ -937,6 +939,18 @@ enum ScreenshotSupport {
         return CGRect(x: min(origin.x, origin.x + dx),
                       y: min(origin.y, origin.y + dy),
                       width: abs(dx), height: abs(dy))
+    }
+
+    /// Whether the in-place canvas should paint nothing, letting the mask's
+    /// frozen still show through the region. It does while the picture is not
+    /// taken yet and while the frame is being dragged — the screen then reads
+    /// as a frame sliding over an unchanged picture. Only an in-place surface
+    /// has a mask to show through, and only a frozen session has a still.
+    static func inlineCanvasStaysBlank(hasFrozenBackdrop: Bool,
+                                       isInline: Bool,
+                                       pendingConfirm: Bool,
+                                       movingFrame: Bool) -> Bool {
+        isInline && hasFrozenBackdrop && (pendingConfirm || movingFrame)
     }
 
     /// A full-image crop cannot move, so an interior drag must start a new

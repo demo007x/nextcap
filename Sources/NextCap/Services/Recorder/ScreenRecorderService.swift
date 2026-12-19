@@ -102,10 +102,11 @@ final class ScreenRecorderService: ObservableObject {
     /// call that ends it, then a countdown runs before any pixels are taken:
     /// a breath to put the window where it belongs. Esc (or the recording's
     /// own stop) cancels while it counts.
+    @discardableResult
     func record(_ region: RecorderSupport.Region,
                 audioOptions: RecorderSelectionAudioOptions,
-                backdrop: CGImage? = nil) {
-        guard prepareForSelection() else { return }
+                backdrop: CGImage? = nil) -> Bool {
+        guard prepareForSelection() else { return false }
         starting = true
         pendingRegion = region
         activeRegion = region
@@ -122,6 +123,7 @@ final class ScreenRecorderService: ObservableObject {
         self.indicator = indicator
         installEscapeHandlers()
         startCountdown()
+        return true
     }
 
     private func startCountdown() {

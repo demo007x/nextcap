@@ -9,8 +9,16 @@ cd "$(dirname "$0")"
 
 # Under the Xcode toolchain a universal product lands in apple/Products/Release
 # and .build/release is not guaranteed to exist, so resolve the directory from
-# SwiftPM with the same architecture flags build.sh used.
-bin_dir=$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path 2>/dev/null) \
+# SwiftPM with the same flags build.sh used. The pinned SDK is part of those
+# flags: without it SwiftPM resolves a different bin path and this script copies
+# a stale binary shaped like a fresh one.
+sdk=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
+if [[ -d "$sdk" ]]; then
+    sdk_args=(--sdk "$sdk")
+else
+    sdk_args=()
+fi
+bin_dir=$(swift build -c release "${sdk_args[@]}" --arch arm64 --arch x86_64 --show-bin-path 2>/dev/null) \
     || bin_dir=.build/release
 
 bundle_id=com.nextcap.app
@@ -48,6 +56,15 @@ PLIST
 # The icon is a checked-in asset, so every build ships exactly the same art
 # and other consumers (README, site, signing) can use the same files.
 cp Resources/NextCap.icns "$app/Contents/Resources/NextCap.icns"
+
+# 装出去的二进制必须是这份源码编出来的：比源码还旧说明上面取错了产物目录，
+# 一个能启动、能签名的旧包比构建失败更危险。
+stale=$(find Sources -name '*.swift' -newer "$app/Contents/MacOS/NextCap" 2>/dev/null)
+if [[ -n "$stale" ]]; then
+    print -u2 -- "✗ bundled binary is older than these sources (stale build):"
+    print -u2 -- "$stale" | sed 's/^/    /'
+    exit 1
+fi
 
 # TCC（屏幕录制 / 辅助功能）的授权绑定在代码签名身份上：ad-hoc 签名每次构建都算
 # 另一个应用，更新后用户得重新授权。显式给了 CODE_SIGN_IDENTITY 就用它；否则在本机

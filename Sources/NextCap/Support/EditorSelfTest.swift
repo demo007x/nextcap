@@ -86,6 +86,7 @@ enum EditorSelfTest {
         testAppChromeSettings()
         testShortcutSettingsCoverage()
         testRepeatLastRegion()
+        testInlineReframe()
         testAutomaticScrollTarget()
         testScrollForwarding()
         testRegionGuideBackdrop()
@@ -267,6 +268,54 @@ enum EditorSelfTest {
                                                  screenFrame: screen)
         check("Q1 重复选区回到同一区域",
               anchor == CGRect(x: 120, y: 420, width: 640, height: 400))
+    }
+
+    /// 拖动边框换了取景：画布换成新位置的裁切、画在框里的标注留下，按旧像素
+    /// 算出的缓存与跨取景的撤销历史清掉；拖动期间画布不画像素（hidesPixels），
+    /// 遮罩里的冻结画面透出来，屏幕上才看不见任何裁切。
+    private static func testInlineReframe() {
+        func image(width: Int, height: Int) -> CGImage? {
+            guard let context = CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8,
+                bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            context.setFillColor(CGColor(gray: 0.5, alpha: 1))
+            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            return context.makeImage()
+        }
+        guard let before = image(width: 200, height: 150),
+              let after = image(width: 400, height: 300) else {
+            check("N1 换景后画布换成新裁切", false)
+            return
+        }
+        let model = ScreenshotEditorModel(image: before, scale: 2)
+        model.annotations = [ScreenshotSupport.Annotation(tool: .rect,
+                                                          rect: CGRect(x: 10, y: 10,
+                                                                       width: 40, height: 30))]
+        model.markExported()
+        check("N0 没拖动时画布照常画像素", !model.hidesPixels)
+        model.reframeInline(to: after)
+        check("N1 换景后画布换成新裁切", model.imageSize == CGSize(width: 400, height: 300))
+        check("N2 框里的标注跟着新取景留下", model.annotations.count == 1)
+        check("N3 换景后重新算作未导出", model.isDirty)
+        check("N4 换景后没有可撤销的旧取景", !model.canUndo && !model.canRedo)
+
+        // 松手只立起编辑面：画布不画拍到的像素，遮罩里的冻结画面从洞里透出来。
+        check("N5 待确认的就地画布不画拍到的像素",
+              ScreenshotSupport.inlineCanvasStaysBlank(hasFrozenBackdrop: true, isInline: true,
+                                                       pendingConfirm: true, movingFrame: false))
+        check("N6 拖框时也不画（框在动、画面不动）",
+              ScreenshotSupport.inlineCanvasStaysBlank(hasFrozenBackdrop: true, isInline: true,
+                                                       pendingConfirm: false, movingFrame: true))
+        check("N7 确认后照常画像素",
+              !ScreenshotSupport.inlineCanvasStaysBlank(hasFrozenBackdrop: true, isInline: true,
+                                                        pendingConfirm: false, movingFrame: false))
+        check("N8 没有冻结画面时照旧画像素",
+              !ScreenshotSupport.inlineCanvasStaysBlank(hasFrozenBackdrop: false, isInline: true,
+                                                        pendingConfirm: true, movingFrame: true))
+        check("N9 整窗编辑器没有遮罩可透，照常画像素",
+              !ScreenshotSupport.inlineCanvasStaysBlank(hasFrozenBackdrop: true, isInline: false,
+                                                        pendingConfirm: true, movingFrame: true))
     }
 
     /// 从就地编辑器重跑滚动截图时，编辑器窗口正压在选区中心；命中自身

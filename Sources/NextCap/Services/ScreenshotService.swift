@@ -249,7 +249,8 @@ final class ScreenshotService: ObservableObject {
         route(capture)
     }
 
-    func receiveUnifiedScrollingRegion(_ region: RecorderSupport.Region, backdrop: CGImage?) {
+    @discardableResult
+    func receiveUnifiedScrollingRegion(_ region: RecorderSupport.Region, backdrop: CGImage?) -> Bool {
         captureScrolling(region, backdrop: backdrop)
     }
 
@@ -285,16 +286,21 @@ final class ScreenshotService: ObservableObject {
             self.route(ScreenshotSelectionController.Capture(
                 image: image,
                 scale: scale,
-                anchorRect: frame))
+                anchorRect: frame,
+                awaitingConfirm: true))
         }
     }
 
-    private func captureScrolling(_ region: RecorderSupport.Region, backdrop: CGImage?) {
-        guard scrollingTask == nil else { return }
+    /// Returns false when the session could not start (another one is running,
+    /// accessibility is missing, no scroll target): the caller keeps its own
+    /// surface instead of leaving the screen bare.
+    @discardableResult
+    private func captureScrolling(_ region: RecorderSupport.Region, backdrop: CGImage?) -> Bool {
+        guard scrollingTask == nil else { return false }
         let automatic = UserDefaults.standard.bool(forKey: DefaultsKey.screenshotScrollingAutoScroll)
         if automatic, !Permissions.shared.accessibility {
             Permissions.shared.requestAccessibility()
-            return
+            return false
         }
         let hideWindows = hideNextCapWindows
         let scrollTarget = ScreenshotAutomaticScroller.targetWindow(
@@ -305,7 +311,7 @@ final class ScreenshotService: ObservableObject {
             region: region, hideNextCapWindows: hideWindows, protectedWindowIDs: protectedWindowIDs) : nil
         if automatic, scroller == nil {
             QuickToolHUD.show(icon: "rectangle.stack", message: strings.captureFailed)
-            return
+            return false
         }
         let finishSignal = ScreenshotScrollingCapture.FinishSignal()
         scrollingFinishSignal = finishSignal
@@ -410,6 +416,7 @@ final class ScreenshotService: ObservableObject {
                 QuickToolHUD.show(icon: notice.icon, message: notice.message)
             }
         }
+        return true
     }
 
     // MARK: - Routing
@@ -422,31 +429,43 @@ final class ScreenshotService: ObservableObject {
         let consumedNumber: Int?
     }
 
-    /// A finished capture opens the in-place editor; an automatic copy (its
-    /// own toggle) has already run by then.
-    ///
-    /// The clipboard copy happens first and independently, so it also reaches
-    /// the captures that open straight in the editor, where no preview button
-    /// exists to reach for.
+    /// Every capture opens the in-place editor. A capture taken without a
+    /// frame to confirm first — a window click, a full screen, a repeat —
+    /// becomes "this capture" right away, automatic copy included. A framed
+    /// region does not: it only raises the editor and is registered when the
+    /// person presses copy, save, pin or share there.
     private func route(_ capture: ScreenshotSelectionController.Capture) {
+        // 松手还不算截屏：只把编辑面立起来，工具条上按下复制 / 保存 / 贴图 / 分享
+        // 那一刻才登记这一张（见 `registerDeferredCapture`）。
+        if !capture.awaitingConfirm {
+            registerCapture(capture, copyingAutomatically: true)
+        }
+        // A stitched scrolling page has its own aspect ratio, so it opens in
+        // a card beside the region instead of being pinned onto the region's
+        // pixels, where it would shrink to an unreadable sliver.
+        openEditor(with: capture, inline: true, resultCard: capture.isScrolling)
+    }
+
+    /// 一次截屏成为「这张」：最近捕获、菜单栏提示、自动复制与图库都记在这一刻。
+    private func registerCapture(_ capture: ScreenshotSelectionController.Capture,
+                                 copyingAutomatically: Bool) {
         beginLatestCapture(capture)
         // The island's companion blinks hard, as a flash, if it is there to see.
         NotchService.shared.reactMascot(.flash, patience: 1)
         if !capture.synthetic { RecentCaptureService.shared.recordScreenshot(capture) }
         let defaults = UserDefaults.standard
         // A demo capture is never the user's to copy.
-        if !capture.synthetic, defaults.bool(forKey: DefaultsKey.screenshotCopyToClipboard) {
+        if copyingAutomatically, !capture.synthetic,
+           defaults.bool(forKey: DefaultsKey.screenshotCopyToClipboard) {
             autoCopy(capture)
         }
-        // The in-place tool strip is the only after-capture surface: the pill
-        // waits beside the frozen region, ✓ copies and ✕ throws away, its
-        // overflow menu saves, pins and shares. Auto copy (its own toggle)
-        // has already reached the clipboard by the time the editor opens.
         autoShelve(capture, saved: nil)
-        // A stitched scrolling page has its own aspect ratio, so it opens in
-        // a card beside the region instead of being pinned onto the region's
-        // pixels, where it would shrink to an unreadable sliver.
-        openEditor(with: capture, inline: true, resultCard: capture.isScrolling)
+    }
+
+    /// 待确认的那张图终于出了：登记成一次截屏。复制 / 保存本身就是按下按钮的动作，
+    /// 所以这里不再自动复制一遍。
+    func registerDeferredCapture(_ capture: ScreenshotSelectionController.Capture) {
+        registerCapture(capture, copyingAutomatically: false)
     }
 
     /// A discarded preview cancels only its capture, including a copy still
@@ -507,6 +526,7 @@ final class ScreenshotService: ObservableObject {
                     inline: Bool = false,
                     resultCard: Bool = false) {
         let editor = ScreenshotEditorController(capture: capture)
+        if capture.awaitingConfirm { editor.beginPendingCapture(capture) }
         editors.append(editor)
         if inline, capture.anchorRect.width > 0, capture.anchorRect.height > 0 {
             if resultCard {

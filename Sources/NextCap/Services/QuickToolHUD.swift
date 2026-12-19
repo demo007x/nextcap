@@ -91,7 +91,6 @@ enum QuickToolHUD {
             QuickToolCountdownView(value: value, progress: progress)
         }
         .frame(width: 82, height: 82)
-        .background(.regularMaterial, in: Circle())
         .padding(12)
 
         // The countdown ticks while the recorder's mask is up: it has to sit
@@ -257,10 +256,17 @@ private struct QuickToolCountdownView: View {
     let value: Int
     let progress: CGFloat
 
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
     var body: some View {
         ZStack {
-            Circle()
-                .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+            // 毛玻璃底：薄材质 + 一层由左上向右下淡出的白色柔光，浅色主题下
+            // 是一块透亮的玻璃，深色主题下也不会变成一块死黑圆饼。
+            Circle().fill(.regularMaterial)
+            Circle().fill(sheen)
+            // 发丝边压在玻璃边缘，读作一片有厚度的玻璃而不是一块色块。
+            Circle().strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
             Circle()
                 .trim(from: 0.04, to: 0.04 + progress * 0.92)
                 .stroke(Color.accentColor,
@@ -270,7 +276,22 @@ private struct QuickToolCountdownView: View {
             Text("\(value)")
                 .font(.system(size: 32, weight: .bold, design: .rounded))
                 .monospacedDigit()
+                .foregroundStyle(.primary)
+                .shadow(color: .black.opacity(colorScheme == .dark ? 0.32 : 0.10),
+                        radius: 1, y: 1)
         }
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.34 : 0.16),
+                radius: 12, y: 5)
+    }
+
+    /// 柔光的强度跟着外观走：浅色主题需要一层更实的白才显得"玻璃"，深色主题
+    /// 只要一点提亮，否则会在暗背景上糊成一片。开启"降低透明度"时直接去掉，
+    /// 交给材质本身的不透明外观。
+    private var sheen: LinearGradient {
+        let top = reduceTransparency ? 0 : (colorScheme == .dark ? 0.14 : 0.52)
+        let bottom = reduceTransparency ? 0 : (colorScheme == .dark ? 0.02 : 0.10)
+        return LinearGradient(colors: [Color.white.opacity(top), Color.white.opacity(bottom)],
+                              startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 }
 

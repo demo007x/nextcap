@@ -259,6 +259,12 @@ final class ScreenCaptureService: ObservableObject {
         guard ScreenshotSupport.captureRouteIsAuthorized(selected: selected) else { return }
         switch outcome {
         case .captured(let capture):
+            if capture.awaitingConfirm {
+                // 框已经定好但还没有动作：交给就地工具条，截图 / 滚动截图 / 录制
+                // 都在那里按，选中的工具不再决定松手时发生什么。
+                ScreenshotService.shared.receiveUnifiedCapture(capture)
+                return
+            }
             switch selected {
             case .screenshot:
                 ScreenshotService.shared.receiveUnifiedCapture(capture)
@@ -277,8 +283,8 @@ final class ScreenCaptureService: ObservableObject {
             // a deferred start leaves one frame with nothing over the desktop
             // — read as a flash.
             MainActor.assumeIsolated {
-                ScreenRecorderService.shared.record(region, audioOptions: recorderAudio,
-                                                    backdrop: backdrop)
+                _ = ScreenRecorderService.shared.record(region, audioOptions: recorderAudio,
+                                                        backdrop: backdrop)
             }
         case .scrollingRegion(let region, let backdrop):
             guard selected == .screenshot || selected == .scrolling else {
