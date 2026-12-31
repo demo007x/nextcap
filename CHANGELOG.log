@@ -1,3 +1,23 @@
+## v0.1.6
+
+### Added
+
+- A global shortcut (default ⌃⌥⌘O) to pick a local image (PNG, JPEG, HEIC, TIFF, GIF, BMP, WebP) and open it in the full editor; the menu bar and Settings → Edit & History offer the same action with a recordable, toggleable shortcut
+- A right-click layer menu on annotations to bring to front, bring forward, send backward, or send to back, acting on the annotation you clicked
+- Drag any edge or corner of the pinned capture region to resize it a second time: edges and corners move independently within the screen, marks stay on the content and text reflows to the new width
+- Choosing a sticker in the picker now adds it to the canvas immediately at the center of the visible area, cascading to avoid overlapping existing stickers; it stays selected for dragging, and clicking the canvas still places one at the pointer
+
+### Changed
+
+- Moving the whole pinned region now happens by dragging empty canvas with the select tool (the border resizes instead); positions snap to display pixels so the frame, mask, and cropped pixels align exactly
+
+### Fixed
+
+- The canvas no longer becomes uneditable after resizing or moving the pinned region
+- Text editing shows only the input's own border, without the extra dashed outline, dark fill, or selection highlight
+- Input method composition no longer wraps early; the field grows with candidate text and wraps only at the image's right edge
+- Text wrapping now matches between editing, the canvas, and export after moving, cropping, or expanding the canvas
+
 ## v0.1.5
 
 ### Added
