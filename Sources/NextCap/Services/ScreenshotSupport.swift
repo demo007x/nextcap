@@ -942,15 +942,16 @@ enum ScreenshotSupport {
     }
 
     /// Whether the in-place canvas should paint nothing, letting the mask's
-    /// frozen still show through the region. It does while the picture is not
-    /// taken yet and while the frame is being dragged — the screen then reads
-    /// as a frame sliding over an unchanged picture. Only an in-place surface
-    /// has a mask to show through, and only a frozen session has a still.
+    /// frozen still show through the region. It does while the frame is being
+    /// dragged or resized — the screen then reads as a frame sliding over an
+    /// unchanged picture. Idle states must keep painting the capture: a fully
+    /// transparent canvas lets clicks fall through to the mask panel below, so
+    /// the editor would stop accepting any edit. Only an in-place surface has
+    /// a mask to show through, and only a frozen session has a still.
     static func inlineCanvasStaysBlank(hasFrozenBackdrop: Bool,
                                        isInline: Bool,
-                                       pendingConfirm: Bool,
                                        movingFrame: Bool) -> Bool {
-        isInline && hasFrozenBackdrop && (pendingConfirm || movingFrame)
+        isInline && hasFrozenBackdrop && movingFrame
     }
 
     /// A full-image crop cannot move, so an interior drag must start a new
@@ -1060,6 +1061,27 @@ enum ScreenshotSupport {
                             width: rect.width * scaleX,
                             height: rect.height * scaleY).integral
         return clamp(scaled, to: CGRect(origin: .zero, size: imageSize))
+    }
+
+    /// 选框（Cocoa 全局坐标）映射到覆盖 `container` 的图像的整数像素框
+    /// （左上原点）。与 `imagePixelRect` 同一套映射，但按最近像素取整：就地
+    /// 选框已对齐物理像素，向外取整会多裁一像素，画布和框就对不上了。
+    static func snappedImagePixelRect(fromCocoa rect: CGRect,
+                                      container: CGRect,
+                                      imageSize: CGSize) -> CGRect {
+        guard container.width > 0, container.height > 0,
+              imageSize.width > 0, imageSize.height > 0 else { return .zero }
+        let scaleX = imageSize.width / container.width
+        let scaleY = imageSize.height / container.height
+        let left = ((rect.minX - container.minX) * scaleX).rounded()
+        let right = ((rect.maxX - container.minX) * scaleX).rounded()
+        let top = ((container.maxY - rect.maxY) * scaleY).rounded()
+        let bottom = ((container.maxY - rect.minY) * scaleY).rounded()
+        let x = min(max(left, 0), imageSize.width)
+        let y = min(max(top, 0), imageSize.height)
+        return CGRect(x: x, y: y,
+                      width: max(0, min(right, imageSize.width) - x),
+                      height: max(0, min(bottom, imageSize.height) - y))
     }
 
     /// A point in the flipped full-screen overlay mapped to the source
@@ -1957,15 +1979,104 @@ enum ScreenshotSupport {
         return (first...last).contains(next) ? next : nil
     }
 
-    /// The in-place border's grab band, in image pixels. The hover cursor has
-    /// to agree with the press that moves the card, or a tool's crosshair
-    /// covers the hand on the very edge that starts a drag.
-    static func isOnInlineRim(point: CGPoint, imageSize: CGSize,
-                              zoom: CGFloat, rimWidth: CGFloat) -> Bool {
-        guard zoom > 0, imageSize.width > 0, imageSize.height > 0 else { return false }
-        let band = rimWidth / zoom
-        return point.x <= band || point.y <= band
-            || point.x >= imageSize.width - band || point.y >= imageSize.height - band
+    /// 就地编辑器选框哪条边被抓住（Cocoa 屏幕坐标，y 向上）。
+    struct InlineResizeEdges: OptionSet, Equatable {
+        let rawValue: Int
+
+        static let left = InlineResizeEdges(rawValue: 1 << 0)
+        static let right = InlineResizeEdges(rawValue: 1 << 1)
+        static let top = InlineResizeEdges(rawValue: 1 << 2)
+        static let bottom = InlineResizeEdges(rawValue: 1 << 3)
+    }
+
+    /// 二次调整选区时的最小尺寸。
+    static let inlineResizeMinimumSize = CGSize(width: 24, height: 24)
+
+    /// 就地选框边缘的抓取带宽度：悬停光标、光标区域与按下后的拖边共用这一份。
+    static let inlineRimWidth: CGFloat = 8
+
+    /// 就地选框边框的抓取带（屏幕点）。悬停光标、光标区域与按下后的调整都读
+    /// 这一份映射，三处才不会对指针正压着哪条边给不一致的答案。
+    static func inlineResizeEdges(at point: CGPoint, region: CGRect,
+                                  rimWidth: CGFloat) -> InlineResizeEdges {
+        guard rimWidth > 0, region.width > 0, region.height > 0 else { return [] }
+        guard point.x >= region.minX - rimWidth, point.x <= region.maxX + rimWidth,
+              point.y >= region.minY - rimWidth, point.y <= region.maxY + rimWidth
+        else { return [] }
+        var edges: InlineResizeEdges = []
+        if point.x - region.minX <= rimWidth { edges.insert(.left) }
+        if region.maxX - point.x <= rimWidth { edges.insert(.right) }
+        if point.y - region.minY <= rimWidth { edges.insert(.bottom) }
+        if region.maxY - point.y <= rimWidth { edges.insert(.top) }
+        return edges
+    }
+
+    /// 从 `start` 拖动被抓的边缘 `translation` 后的选框：限制在 `bounds` 内，
+    /// 且不小于 `minimumSize`（原选区本来就小时保持原尺寸，不反向）。
+    static func resizedInlineRegion(from start: CGRect, translation: CGSize,
+                                    edges: InlineResizeEdges, within bounds: CGRect,
+                                    minimumSize: CGSize) -> CGRect {
+        guard !edges.isEmpty, start.width > 0, start.height > 0 else { return start }
+        let floorWidth = min(minimumSize.width, start.width)
+        let floorHeight = min(minimumSize.height, start.height)
+        var minX = start.minX
+        var maxX = start.maxX
+        var minY = start.minY
+        var maxY = start.maxY
+        if edges.contains(.left) {
+            minX = min(max(start.minX + translation.width, bounds.minX),
+                       start.maxX - floorWidth)
+        }
+        if edges.contains(.right) {
+            maxX = max(min(start.maxX + translation.width, bounds.maxX),
+                       start.minX + floorWidth)
+        }
+        if edges.contains(.bottom) {
+            minY = min(max(start.minY + translation.height, bounds.minY),
+                       start.maxY - floorHeight)
+        }
+        if edges.contains(.top) {
+            maxY = max(min(start.maxY + translation.height, bounds.maxY),
+                       start.minY + floorHeight)
+        }
+        // 起点可能在屏幕外（理论上不会）：左/上夹紧后再把右/下拉回屏幕。
+        maxX = min(maxX, bounds.maxX)
+        maxY = min(maxY, bounds.maxY)
+        minX = max(minX, bounds.minX)
+        minY = max(minY, bounds.minY)
+        return CGRect(x: minX, y: minY,
+                      width: max(maxX - minX, floorWidth),
+                      height: max(maxY - minY, floorHeight))
+    }
+
+    /// 选框边缘对齐到屏幕物理像素，避免窗口、遮罩洞与裁出来的像素差半个点。
+    static func snappedToPixels(_ rect: CGRect, screenFrame: CGRect, scale: CGFloat) -> CGRect {
+        guard scale > 0, screenFrame.width > 0, screenFrame.height > 0 else { return rect }
+        func snap(_ value: CGFloat, origin: CGFloat) -> CGFloat {
+            origin + ((value - origin) * scale).rounded() / scale
+        }
+        let minX = snap(rect.minX, origin: screenFrame.minX)
+        let maxX = snap(rect.maxX, origin: screenFrame.minX)
+        let minY = snap(rect.minY, origin: screenFrame.minY)
+        let maxY = snap(rect.maxY, origin: screenFrame.minY)
+        let unit = 1 / scale
+        return CGRect(x: minX, y: minY,
+                      width: max(maxX - minX, unit),
+                      height: max(maxY - minY, unit))
+    }
+
+    /// 选框改尺寸时标注要贴在原内容上：裁切原点左移/上移多少像素，标注坐标就
+    /// 反向补多少，屏幕位置才不动。纯平移，文字框随后按新画布宽度重排。
+    static func shifting(_ annotations: [Annotation], by shift: CGPoint) -> [Annotation] {
+        guard shift != .zero else { return annotations }
+        return annotations.map { annotation in
+            var moved = annotation
+            moved.rect = annotation.rect.offsetBy(dx: shift.x, dy: shift.y)
+            moved.points = annotation.points.map {
+                CGPoint(x: $0.x + shift.x, y: $0.y + shift.y)
+            }
+            return moved
+        }
     }
 
     /// How dark a spotlight turns everything outside its regions, from 0
@@ -2087,6 +2198,49 @@ enum ScreenshotSupport {
         return movedRect(rect, by: .zero, within: bounds)
     }
 
+    /// 从菜单直接新增贴纸时的中心点：从 `preferred`（当前视口中心）起按阶梯网格
+    /// 找第一个不与已有贴纸重叠的位置，位置固定可预期、连点多个会自然排开；
+    /// 全部位置都被占满时退而求其次取重叠面积最小的那个。
+    static func stickerInsertionCenter(preferred: CGPoint,
+                                       side: CGFloat,
+                                       scale: CGFloat,
+                                       within bounds: CGRect,
+                                       avoiding existingStickers: [CGRect]) -> CGPoint {
+        guard bounds.width > 0, bounds.height > 0 else { return preferred }
+        let gap = 8 * (scale > 0 ? scale : 1)
+        let step = max(1, side) + gap
+        // 先中心、再右下绕圈；步长取贴纸边长加间隙，相邻落点不会互相压住。
+        let offsets: [(dx: CGFloat, dy: CGFloat)] = [
+            (0, 0),
+            (1, 1), (-1, 1), (1, -1), (-1, -1),
+            (1, 0), (-1, 0), (0, 1), (0, -1),
+            (2, 2), (-2, 2), (2, -2), (-2, -2),
+            (2, 0), (-2, 0), (0, 2), (0, -2),
+            (2, 1), (-2, 1), (2, -1), (-2, -1),
+            (1, 2), (-1, 2), (1, -2), (-1, -2),
+            (3, 3), (-3, 3), (3, -3), (-3, -3),
+        ]
+        var best: (center: CGPoint, overlap: CGFloat)?
+        for offset in offsets {
+            let rect = stickerRect(centeredAt: CGPoint(x: preferred.x + offset.dx * step,
+                                                       y: preferred.y + offset.dy * step),
+                                   side: side, within: bounds)
+            let overlap = existingStickers.reduce(CGFloat.zero) { total, existing in
+                let hit = existing.intersection(rect)
+                guard !hit.isNull else { return total }
+                return total + hit.width * hit.height
+            }
+            let center = CGPoint(x: rect.midX, y: rect.midY)
+            if overlap <= 0 { return center }
+            if best == nil || overlap < best!.overlap {
+                best = (center, overlap)
+            }
+        }
+        if let best { return best.center }
+        let fallback = stickerRect(centeredAt: preferred, side: side, within: bounds)
+        return CGPoint(x: fallback.midX, y: fallback.midY)
+    }
+
     /// Immutable pixels shared by image annotations and undo snapshots.
     final class ImageAsset: Equatable {
         /// Stable identity for saved-state comparisons after the pixels have been released.
@@ -2109,6 +2263,13 @@ enum ScreenshotSupport {
         }
     }
 
+    /// 文字标注的折行宽度：始终按当前位置到截图右边缘的距离算。编辑态、
+    /// 提交后的画布与导出一律用这个公式，移动、裁切、扩图后重排一次，
+    /// 避免两处各存一个宽度导致一处换行、另一处溢出。
+    static func textWrapWidth(originX: CGFloat, imageWidth: CGFloat, scale: CGFloat) -> CGFloat {
+        max(1, imageWidth - originX - 6 * scale)
+    }
+
     /// One annotation on the canvas. Geometry lives in image-point
     /// coordinates (top-left origin), so export is resolution-exact and the
     /// view only scales for display.
@@ -2124,9 +2285,6 @@ enum ScreenshotSupport {
         var customColor: RGB?
         var stroke: StrokeID
         var textSize: Int
-        /// Where a text annotation's lines turn over, fixed when the text is
-        /// written so moving the box never re-flows it.
-        var textWrapWidth: CGFloat?
         var blurLevel: Int
         var blurStyle: BlurStyleID
         /// A blur area that covers only the text recognized inside it.
@@ -2146,7 +2304,6 @@ enum ScreenshotSupport {
              customColor: RGB? = nil,
              stroke: StrokeID = .medium,
              textSize: Int = ScreenshotSupport.defaultTextSize,
-             textWrapWidth: CGFloat? = nil,
              blurLevel: Int = BlurStrength.defaultLevel,
              blurStyle: BlurStyleID = .pixelate,
              blurTextOnly: Bool = false,
@@ -2164,7 +2321,6 @@ enum ScreenshotSupport {
             self.customColor = customColor
             self.stroke = stroke
             self.textSize = textSize
-            self.textWrapWidth = textWrapWidth
             self.blurLevel = blurLevel
             self.blurStyle = blurStyle
             self.blurTextOnly = blurTextOnly
@@ -2232,7 +2388,7 @@ enum ScreenshotSupport {
 
     /// Which way a selected annotation moves through the drawing order.
     enum LayerMove {
-        case forward, backward
+        case forward, backward, front, back
     }
 
     /// Whether the annotation has somewhere to go: false at the end it is
@@ -2241,21 +2397,42 @@ enum ScreenshotSupport {
                            moving id: UUID,
                            _ move: LayerMove) -> Bool {
         guard let index = annotations.firstIndex(where: { $0.id == id }) else { return false }
-        return annotations.indices.contains(move == .forward ? index + 1 : index - 1)
+        switch move {
+        case .forward: return index + 1 < annotations.count
+        case .backward: return index > 0
+        case .front: return index < annotations.count - 1
+        case .back: return index > 0
+        }
     }
 
-    /// Moves one annotation a single step through the array the renderer draws
-    /// in order, so a shape can go behind text that was written first. An
-    /// annotation already at the end it is heading for stays put, and an
-    /// unknown id leaves the array alone.
+    /// Moves one annotation through the array the renderer draws in order, so
+    /// a shape can go behind text that was written first. `forward`/`backward`
+    /// step one neighbour, `front`/`back` jump to the end. An annotation
+    /// already at the end it is heading for stays put, and an unknown id leaves
+    /// the array alone.
     static func reordering(_ annotations: [Annotation],
                            moving id: UUID,
                            _ move: LayerMove) -> [Annotation] {
         guard let index = annotations.firstIndex(where: { $0.id == id }) else { return annotations }
-        let target = move == .forward ? index + 1 : index - 1
-        guard annotations.indices.contains(target) else { return annotations }
         var reordered = annotations
-        reordered.swapAt(index, target)
+        switch move {
+        case .forward:
+            let target = index + 1
+            guard annotations.indices.contains(target) else { return annotations }
+            reordered.swapAt(index, target)
+        case .backward:
+            let target = index - 1
+            guard annotations.indices.contains(target) else { return annotations }
+            reordered.swapAt(index, target)
+        case .front:
+            guard index < annotations.count - 1 else { return annotations }
+            let moved = reordered.remove(at: index)
+            reordered.append(moved)
+        case .back:
+            guard index > 0 else { return annotations }
+            let moved = reordered.remove(at: index)
+            reordered.insert(moved, at: 0)
+        }
         return reordered
     }
 

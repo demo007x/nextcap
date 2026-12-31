@@ -148,7 +148,7 @@ enum ScreenshotRenderer {
                              shadowsEnabled: annotationShadowsEnabled)
             case .text:
                 if annotation.id != editingID {
-                    drawText(annotation, in: context, scale: scale,
+                    drawText(annotation, in: context, imageSize: imageSize, scale: scale,
                              shadowsEnabled: annotationShadowsEnabled)
                 }
             case .sticker:
@@ -308,9 +308,13 @@ enum ScreenshotRenderer {
 
     private static func drawText(_ annotation: ScreenshotSupport.Annotation,
                                  in context: CGContext,
+                                 imageSize: CGSize,
                                  scale: CGFloat,
                                  shadowsEnabled: Bool) {
         guard !annotation.text.isEmpty else { return }
+        let wrapWidth = ScreenshotSupport.textWrapWidth(originX: annotation.rect.minX,
+                                                        imageWidth: imageSize.width,
+                                                        scale: scale)
         let font = textFont(for: annotation.textSize, scale: scale)
         var attributes: [NSAttributedString.Key: Any] = [
             .font: font,
@@ -328,17 +332,12 @@ enum ScreenshotRenderer {
         // NSAttributedString draws in an unflipped space; flip locally.
         let previous = NSGraphicsContext.current
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
-        if let wrapWidth = annotation.textWrapWidth, wrapWidth > 0 {
-            (annotation.text as NSString).draw(
-                in: CGRect(x: annotation.rect.minX + 2, y: annotation.rect.minY,
-                           width: wrapWidth,
-                           height: annotation.rect.height + fontSize(for: annotation.textSize,
-                                                                     scale: scale) * 2),
-                withAttributes: attributes)
-        } else {
-            annotation.text.draw(at: CGPoint(x: annotation.rect.minX + 2, y: annotation.rect.minY),
-                                 withAttributes: attributes)
-        }
+        (annotation.text as NSString).draw(
+            in: CGRect(x: annotation.rect.minX + 2, y: annotation.rect.minY,
+                       width: wrapWidth,
+                       height: annotation.rect.height + fontSize(for: annotation.textSize,
+                                                                 scale: scale) * 2),
+            withAttributes: attributes)
         NSGraphicsContext.current = previous
         context.restoreGState()
     }

@@ -727,6 +727,8 @@ enum DefaultsKey {
     static let recentCapturesShortcut = "recentCapturesShortcut"
     static let screenshotClipboardShortcutEnabled = "screenshotClipboardShortcutEnabled"
     static let screenshotClipboardShortcut = "screenshotClipboardShortcut"
+    static let screenshotLocalImageShortcutEnabled = "screenshotLocalImageShortcutEnabled"
+    static let screenshotLocalImageShortcut = "screenshotLocalImageShortcut"
     static let screenshotFreeze = "screenshotFreeze"
     static let screenshotHideNextCapWindows = "screenshotHideNextCapWindows"
     static let screenshotSaveFolder = "screenshotSaveFolder"
@@ -1097,6 +1099,8 @@ enum Defaults {
         DefaultsKey.screenshotLastStroke: "medium",
         DefaultsKey.screenshotLastTextSize: ScreenshotSupport.defaultTextSize,
         DefaultsKey.screenshotLastTool: "arrow",
+        DefaultsKey.screenshotLocalImageShortcut: GlobalShortcut.screenshotLocalImageDefault.storageValue,
+        DefaultsKey.screenshotLocalImageShortcutEnabled: true,
         DefaultsKey.screenshotLoupeDefaultZoom: 1.0,
         DefaultsKey.screenshotLoupeLastZoom: 1.0,
         DefaultsKey.screenshotLoupeRememberZoom: false,

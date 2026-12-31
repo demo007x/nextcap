@@ -37,6 +37,8 @@ struct ScreenshotCaptureSettings: View {
     private var lastCaptureShortcutEnabled = true
     @AppStorage(DefaultsKey.screenshotClipboardShortcutEnabled)
     private var clipboardShortcutEnabled = true
+    @AppStorage(DefaultsKey.screenshotLocalImageShortcutEnabled)
+    private var localImageShortcutEnabled = true
     @AppStorage(DefaultsKey.screenshotScrollingAutoScroll) private var autoScroll = false
     @AppStorage(DefaultsKey.screenshotFreeze) private var freeze = true
     @AppStorage(DefaultsKey.screenshotHideNextCapWindows) private var hideNextCapWindows = true
@@ -527,6 +529,11 @@ struct ScreenshotCaptureSettings: View {
                               enabled: $clipboardShortcutEnabled,
                               failed: service.clipboardShortcutRegistrationFailed,
                               role: .screenshotClipboard)
+                SettingsSeparator()
+                shortcutGroup(title: strings.editLocalImage,
+                              enabled: $localImageShortcutEnabled,
+                              failed: service.localImageShortcutRegistrationFailed,
+                              role: .screenshotLocalImage)
             }
         }
     }

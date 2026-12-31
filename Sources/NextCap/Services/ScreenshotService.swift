@@ -16,6 +16,7 @@ final class ScreenshotService: ObservableObject {
     @Published private(set) var repeatRegionShortcutRegistrationFailed = false
     @Published private(set) var lastCaptureShortcutRegistrationFailed = false
     @Published private(set) var clipboardShortcutRegistrationFailed = false
+    @Published private(set) var localImageShortcutRegistrationFailed = false
 
     /// Identifies the newest capture, so opening it from the last-capture
     /// shortcut can take down only the shelf copy that capture put there.
@@ -24,6 +25,7 @@ final class ScreenshotService: ObservableObject {
     private let lastCaptureHotkey = QuickToolHotkey(id: 22)
     private let fullScreenHotkey = QuickToolHotkey(id: 23)
     private let clipboardHotkey = QuickToolHotkey(id: 24)
+    private let localImageHotkey = QuickToolHotkey(id: 41)
     // Tool shortcuts occupy 25 and up in ScreenCaptureService; this one sits
     // clear of that range so adding a capture tool cannot collide with it.
     private let repeatRegionHotkey = QuickToolHotkey(id: 40)
@@ -110,6 +112,7 @@ final class ScreenshotService: ObservableObject {
         repeatRegionHotkey.onPress = { [weak self] in self?.captureRepeatRegion() }
         lastCaptureHotkey.onPress = { [weak self] in self?.openLastCapture() }
         clipboardHotkey.onPress = { [weak self] in self?.openClipboardImage() }
+        localImageHotkey.onPress = { [weak self] in self?.openLocalImage() }
     }
 
     func syncWithPreferences() {
@@ -118,10 +121,12 @@ final class ScreenshotService: ObservableObject {
             repeatRegionShortcutRegistrationFailed = false
             lastCaptureShortcutRegistrationFailed = false
             clipboardShortcutRegistrationFailed = false
+            localImageShortcutRegistrationFailed = false
             fullScreenHotkey.unregister()
             repeatRegionHotkey.unregister()
             lastCaptureHotkey.unregister()
             clipboardHotkey.unregister()
+            localImageHotkey.unregister()
             ScreenshotLastCaptureStore.clear()
             teardownSurfaces()
             return
@@ -163,6 +168,15 @@ final class ScreenshotService: ObservableObject {
             enabled: clipboardEnabled,
             shortcut: clipboardShortcut,
             storageKey: DefaultsKey.screenshotClipboardShortcut)
+        let localImageEnabled = defaults.bool(
+            forKey: DefaultsKey.screenshotLocalImageShortcutEnabled)
+        let localImageShortcut = GlobalShortcut.saved(
+            for: DefaultsKey.screenshotLocalImageShortcut,
+            fallback: .screenshotLocalImageDefault)
+        localImageShortcutRegistrationFailed = !localImageHotkey.sync(
+            enabled: localImageEnabled,
+            shortcut: localImageShortcut,
+            storageKey: DefaultsKey.screenshotLocalImageShortcut)
     }
 
     func suspend() {
@@ -170,6 +184,7 @@ final class ScreenshotService: ObservableObject {
         repeatRegionHotkey.unregister()
         lastCaptureHotkey.unregister()
         clipboardHotkey.unregister()
+        localImageHotkey.unregister()
     }
 
     /// Hub-off means gone: open editors, pins and a selection in progress
@@ -563,6 +578,21 @@ final class ScreenshotService: ObservableObject {
         importImage({ ScreenshotImageImport(pasteboard: .general) }, from: .clipboard) { [weak self] capture in
             self?.openEditor(with: capture)
         }
+    }
+
+    /// Kept internal for the status menu, which offers the same action as the
+    /// local-image hotkey.
+    func openLocalImage() {
+        guard AppFeature.screenshot.isAvailable else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = ScreenshotImageImport.localImageContentTypes
+        // 热键在别的应用前台时触发：不先激活本应用，面板会排在后台。
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        editImage(at: url)
     }
 
     /// Opens a picture from the shelf through the same size choice as the clipboard.

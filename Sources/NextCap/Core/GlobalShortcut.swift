@@ -227,6 +227,9 @@ struct GlobalShortcut: Equatable, Hashable {
     // P opens a copied image in the editor, beside the other screenshot tools.
     static let screenshotClipboardDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_P),
                                                            modifiers: [.control, .option, .command])
+    // O picks a local image from disk for editing, on the same free layer.
+    static let screenshotLocalImageDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_O),
+                                                            modifiers: [.control, .option, .command])
     // Space for the wheel, on the same free control-option-command layer.
     static let radialMenuDefault = GlobalShortcut(keyCode: Int64(kVK_Space),
                                                   modifiers: [.control, .option, .command])
@@ -717,6 +720,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
     case screenshotLastCapture
     case recentCaptures
     case screenshotClipboard
+    case screenshotLocalImage
 
     var id: String { storageKey }
 
@@ -732,6 +736,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .screenshotLastCapture: return DefaultsKey.screenshotLastCaptureShortcut
         case .recentCaptures: return DefaultsKey.recentCapturesShortcut
         case .screenshotClipboard: return DefaultsKey.screenshotClipboardShortcut
+        case .screenshotLocalImage: return DefaultsKey.screenshotLocalImageShortcut
         }
     }
 
@@ -747,6 +752,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .screenshotLastCapture: return .screenshotLastCaptureDefault
         case .recentCaptures: return .recentCapturesDefault
         case .screenshotClipboard: return .screenshotClipboardDefault
+        case .screenshotLocalImage: return .screenshotLocalImageDefault
         }
     }
 
@@ -781,6 +787,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .screenshotLastCapture: return screenshot.editLastCapture
         case .recentCaptures: return FeatureStrings.recentCaptures(L10n.shared.language).title
         case .screenshotClipboard: return screenshot.editClipboardImage
+        case .screenshotLocalImage: return screenshot.editLocalImage
         }
     }
 
@@ -813,6 +820,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .screenshotLastCapture: return [DefaultsKey.screenshotLastCaptureShortcutEnabled]
         case .recentCaptures: return [DefaultsKey.recentCapturesShortcutEnabled]
         case .screenshotClipboard: return [DefaultsKey.screenshotClipboardShortcutEnabled]
+        case .screenshotLocalImage: return [DefaultsKey.screenshotLocalImageShortcutEnabled]
         }
     }
 
@@ -883,7 +891,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
     static let captureDisplayOrder: [GlobalShortcutRole] = [
         .screenshot, .screenshotRepeatRegion, .screenRecorder, .screenOCR, .colorPicker,
         .screenshotScrolling, .recentCaptures, .screenshotFullScreen, .screenshotLastCapture,
-        .screenshotClipboard,
+        .screenshotClipboard, .screenshotLocalImage,
     ]
 
     /// The given roles narrowed to the capture group, in display order. The

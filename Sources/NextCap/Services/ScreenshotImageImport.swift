@@ -8,6 +8,11 @@ import UniformTypeIdentifiers
 /// Reads encoded dimensions before decoding, so declining a large file allocates no bitmap.
 struct ScreenshotImageImport {
     static let maximumDimension = 6_000
+    /// 本地图片面板只列常见格式，且都是现有导入链路（CGImageSource /
+    /// NSImage）原生能解的；PSD、SVG、相机 RAW 需要额外解码器，不收。
+    static let localImageContentTypes: [UTType] = [
+        .png, .jpeg, .heic, .tiff, .gif, .bmp, .webP,
+    ]
     private let source: CGImageSource
     private let sourceIndex: Int
     let pixelSize: CGSize

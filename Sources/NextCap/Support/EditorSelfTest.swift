@@ -87,14 +87,19 @@ enum EditorSelfTest {
         testShortcutSettingsCoverage()
         testRepeatLastRegion()
         testRecentCaptureClicks()
+        testLayerOrder()
+        testStickerInsertion()
+        testTextWrap()
         testInlineReframe()
         testAutomaticScrollTarget()
         testScrollForwarding()
         testRegionGuideBackdrop()
         testEyedropperColor()
         testRegionMoveMapping()
+        testInlineResize()
         testResultCardPlacement()
         testInlineLayout()
+        testInlineResizeSession()
         testTextSizeNudge()
         testInlineKeysAndExport()
         testWindowRules()
@@ -179,7 +184,7 @@ enum EditorSelfTest {
         let menuRoles: [GlobalShortcutRole] = [
             .screenshot, .screenshotRepeatRegion, .screenshotScrolling,
             .screenRecorder, .recentCaptures, .screenshotFullScreen,
-            .screenshotLastCapture, .screenshotClipboard,
+            .screenshotLastCapture, .screenshotClipboard, .screenshotLocalImage,
         ]
         for role in menuRoles {
             check("S1 \(role.storageKey) 在可用快捷键清单内",
@@ -191,7 +196,7 @@ enum EditorSelfTest {
                       UserDefaults.standard.object(forKey: key) != nil)
             }
         }
-        check("S2c 菜单里的八个动作默认开启，菜单能显示组合键",
+        check("S2c 菜单里的九个动作默认开启，菜单能显示组合键",
               menuRoles.allSatisfy { role in
                   role.requiredEnableKeys.allSatisfy { UserDefaults.standard.bool(forKey: $0) }
                       && role.defaultShortcut.menuKeyEquivalent != nil
@@ -229,6 +234,16 @@ enum EditorSelfTest {
               GlobalShortcut.screenshotFullScreenDefault.menuKeyEquivalent == KeyEquivalent("3")
                   && GlobalShortcut.screenshotLastCaptureDefault.menuKeyEquivalent == KeyEquivalent("e")
                   && GlobalShortcut.screenshotClipboardDefault.menuKeyEquivalent == KeyEquivalent("p"))
+        check("S7b 菜单项能显示编辑本地图片的组合键",
+              GlobalShortcut.screenshotLocalImageDefault.menuKeyEquivalent == KeyEquivalent("o")
+                  && GlobalShortcut.screenshotLocalImageDefault.menuEventModifiers
+                      == [.control, .option, .command])
+        check("S7c 编辑本地图片行标题与菜单一致",
+              GlobalShortcutRole.screenshotLocalImage.title(L10n.shared.s)
+                  == FeatureStrings.screenshot(L10n.shared.language).editLocalImage)
+        check("S9 编辑本地图片只收常见且原生可解的格式",
+              ScreenshotImageImport.localImageContentTypes
+                  == [.png, .jpeg, .heic, .tiff, .gif, .bmp, .webP])
         check("S8 录制导出可选 GIF 或 MP4",
               RecorderOutput.gif.fileNameExtension == "gif"
                   && RecorderOutput.gif.contentType == .gif
@@ -269,6 +284,166 @@ enum EditorSelfTest {
                                                  screenFrame: screen)
         check("Q1 重复选区回到同一区域",
               anchor == CGRect(x: 120, y: 420, width: 640, height: 400))
+    }
+
+    /// 叠放顺序只由 annotations 数组顺序决定：后创建的标注压在上层，文字
+    /// 与色块一视同仁，没有按工具类型强制置底的规则；手动上移一层就交换相邻两项。
+    private static func testLayerOrder() {
+        let screenshot = DebugHooks.demoCapture(region: CGRect(x: 0, y: 0, width: 300, height: 200)).image
+        let model = ScreenshotEditorModel(image: screenshot, scale: 2)
+
+        model.tool = .redact
+        model.beginDrag(at: CGPoint(x: 80, y: 80))
+        model.continueDrag(to: CGPoint(x: 240, y: 180))
+        model.endDrag(at: CGPoint(x: 240, y: 180), isTap: false)
+        guard let block = model.annotations.first, block.tool == .redact else {
+            check("Z1 先画出色块", false)
+            return
+        }
+
+        // 在色块正中写字：命中测试把色块内部留给新标注，文字应追加到最上层。
+        model.tool = .text
+        model.beginDrag(at: CGPoint(x: 160, y: 130))
+        model.endDrag(at: CGPoint(x: 160, y: 130), isTap: true)
+        check("Z1 色块上新建的文字在色块上层",
+              model.annotations.count == 2 && model.annotations.last?.tool == .text)
+        guard let text = model.annotations.last, text.tool == .text else { return }
+
+        // 再画一个色块盖住文字：后创建的在最上层。
+        model.tool = .redact
+        model.beginDrag(at: CGPoint(x: 140, y: 110))
+        model.continueDrag(to: CGPoint(x: 260, y: 190))
+        model.endDrag(at: CGPoint(x: 260, y: 190), isTap: false)
+        check("Z2 后创建的色块压在文字上面",
+              model.annotations.last?.tool == .redact)
+        check("Z3 在最底层的文字可以上移一层",
+              ScreenshotSupport.canReorder(model.annotations, moving: text.id, .forward))
+        model.selectedID = text.id
+        model.moveSelected(.forward)
+        check("Z3 上移一层后文字交换到上一层",
+              model.annotations.map(\.id).last == text.id)
+        check("Z4 到顶后不再上移",
+              !ScreenshotSupport.canReorder(model.annotations, moving: text.id, .forward))
+        check("Z5 已在顶层时不能再置顶",
+              !ScreenshotSupport.canReorder(model.annotations, moving: text.id, .front))
+        model.selectedID = text.id
+        model.moveSelected(.back)
+        check("Z6 置于底层把文字排到最前",
+              model.annotations.first?.id == text.id && model.selectedID == text.id)
+        check("Z7 置底后可以一键置于顶层",
+              ScreenshotSupport.canReorder(model.annotations, moving: text.id, .front))
+        model.moveSelected(.front)
+        check("Z7 置于顶层把文字放回最上层",
+              model.annotations.last?.id == text.id)
+    }
+
+    /// 贴纸菜单点一下就直接新增：落点在视口中心，连点按阶梯避开已有贴纸并夹在
+    /// 画面内；即使正选中一个贴纸，再点别的贴纸也是新增而不是替换。
+    private static func testStickerInsertion() {
+        let bounds = CGRect(x: 0, y: 0, width: 400, height: 300)
+        let side: CGFloat = 60
+        let center = ScreenshotSupport.stickerInsertionCenter(
+            preferred: CGPoint(x: 200, y: 150), side: side, scale: 2,
+            within: bounds, avoiding: [])
+        check("ST1 没有贴纸时落在视口中心", center == CGPoint(x: 200, y: 150))
+        let existingRect = ScreenshotSupport.stickerRect(centeredAt: center,
+                                                          side: side, within: bounds)
+        let second = ScreenshotSupport.stickerInsertionCenter(
+            preferred: center, side: side, scale: 2,
+            within: bounds, avoiding: [existingRect])
+        let secondRect = ScreenshotSupport.stickerRect(centeredAt: second,
+                                                        side: side, within: bounds)
+        let hit = secondRect.intersection(existingRect)
+        check("ST2 连点第二个贴纸按阶梯避开已有贴纸",
+              second == CGPoint(x: 276, y: 226)
+                  && (hit.isNull || hit.width * hit.height <= 0))
+        let edge = ScreenshotSupport.stickerInsertionCenter(
+            preferred: CGPoint(x: 390, y: 290), side: side, scale: 2,
+            within: bounds, avoiding: [])
+        check("ST3 贴纸落点夹在画面内", edge == CGPoint(x: 370, y: 270))
+
+        let screenshot = DebugHooks.demoCapture(region: CGRect(x: 0, y: 0, width: 300, height: 200)).image
+        let model = ScreenshotEditorModel(image: screenshot, scale: 2)
+        model.tool = .sticker
+        let firstID = model.insertSticker(.heart, atVisibleCenter: CGPoint(x: 300, y: 200))
+        check("ST4 菜单插入一个贴纸并立即选中",
+              model.annotations.count == 1
+                  && model.annotations.first?.tool == .sticker
+                  && model.annotations.first?.text == ScreenshotSupport.StickerID.heart.rawValue
+                  && model.selectedID == firstID
+                  && model.sticker == .heart
+                  && model.canUndo)
+        let secondID = model.insertSticker(.fire, atVisibleCenter: CGPoint(x: 300, y: 200))
+        check("ST5 选中贴纸时再点别的贴纸仍是新增而不是替换",
+              model.annotations.count == 2
+                  && model.annotations.first?.text == ScreenshotSupport.StickerID.heart.rawValue
+                  && model.annotations.last?.text == ScreenshotSupport.StickerID.fire.rawValue
+                  && model.selectedID == secondID)
+        if let first = model.annotations.first, let secondMark = model.annotations.last {
+            check("ST6 连续插入的贴纸互不重叠",
+                  !first.rect.intersects(secondMark.rect))
+        }
+        model.beginDrag(at: CGPoint(x: 100, y: 100))
+        model.endDrag(at: CGPoint(x: 100, y: 100), isTap: true)
+        if let placed = model.annotations.last {
+            check("ST7 贴纸工具点画布仍按点击位置放置",
+                  model.annotations.count == 3
+                      && placed.tool == .sticker
+                      && abs(placed.rect.midX - 100) < 0.5
+                      && abs(placed.rect.midY - 100) < 0.5)
+        } else {
+            check("ST7 贴纸工具点画布仍按点击位置放置", false)
+        }
+    }
+
+    /// 文字折行宽度只由当前位置到截图右边缘的距离决定：编辑态、画布渲染与
+    /// 导出共用同一公式；把文字拖到右侧后必须重新折行，否则提交后会溢出右缘。
+    private static func testTextWrap() {
+        let screenshot = DebugHooks.demoCapture(region: CGRect(x: 0, y: 0, width: 300, height: 200)).image
+        let model = ScreenshotEditorModel(image: screenshot, scale: 2)
+        model.tool = .text
+        model.beginDrag(at: CGPoint(x: 40, y: 40))
+        model.endDrag(at: CGPoint(x: 40, y: 40), isTap: true)
+        guard let id = model.annotations.first?.id else {
+            check("T1 新建文字标注", false)
+            return
+        }
+        let text = "这是一段足够长需要折行的文字内容用于验证拖到右侧后重新折行"
+        model.editingText = text
+        model.commitText(id)
+        guard let before = model.annotations.first(where: { $0.id == id }) else {
+            check("T1 提交文字标注", false)
+            return
+        }
+        check("T1 文字折行宽度按标注到截图右边缘的距离算",
+              ScreenshotSupport.textWrapWidth(originX: before.rect.minX,
+                                              imageWidth: model.imageSize.width,
+                                              scale: model.scale)
+                  == max(1, model.imageSize.width - before.rect.minX - 12))
+        model.selectedID = id
+        model.tool = .select
+        let grab = CGPoint(x: before.rect.midX, y: before.rect.midY)
+        model.beginDrag(at: grab)
+        let target = CGPoint(x: grab.x + 360, y: grab.y)
+        model.continueDrag(to: target)
+        model.endDrag(at: target, isTap: false)
+        guard let after = model.annotations.first(where: { $0.id == id }) else {
+            check("T2 拖动文字标注", false)
+            return
+        }
+        let expectedWrap = ScreenshotSupport.textWrapWidth(originX: after.rect.minX,
+                                                           imageWidth: model.imageSize.width,
+                                                           scale: model.scale)
+        let expected = ScreenshotRenderer.textBounds(text,
+                                                     at: after.rect.origin,
+                                                     textSize: after.textSize,
+                                                     scale: model.scale,
+                                                     wrapWidth: expectedWrap)
+        check("T2 拖到右侧后按新位置重新折行，不再溢出右缘",
+              after.rect.minX > before.rect.minX
+                  && after.rect == expected
+                  && after.rect.maxX <= model.imageSize.width)
+        check("T3 折行宽度收窄后行数增加", after.rect.height > before.rect.height)
     }
 
     /// 网格上的双击直接进编辑器，但单击开预览不能为此付等待代价：单击立刻
@@ -322,22 +497,23 @@ enum EditorSelfTest {
         check("N3 换景后重新算作未导出", model.isDirty)
         check("N4 换景后没有可撤销的旧取景", !model.canUndo && !model.canRedo)
 
-        // 松手只立起编辑面：画布不画拍到的像素，遮罩里的冻结画面从洞里透出来。
-        check("N5 待确认的就地画布不画拍到的像素",
-              ScreenshotSupport.inlineCanvasStaysBlank(hasFrozenBackdrop: true, isInline: true,
-                                                       pendingConfirm: true, movingFrame: false))
-        check("N6 拖框时也不画（框在动、画面不动）",
-              ScreenshotSupport.inlineCanvasStaysBlank(hasFrozenBackdrop: true, isInline: true,
-                                                       pendingConfirm: false, movingFrame: true))
-        check("N7 确认后照常画像素",
+        // 画布只在拖框/拖边期间留空：遮罩的冻结画面从洞里透出来。静止时（含待确认）
+        // 必须画像素，否则整块透明会让点击漏到下面的遮罩面板，编辑全失效。
+        check("N5 待确认但未拖动的就地画布照常画像素",
               !ScreenshotSupport.inlineCanvasStaysBlank(hasFrozenBackdrop: true, isInline: true,
-                                                        pendingConfirm: false, movingFrame: false))
+                                                        movingFrame: false))
+        check("N6 拖框时留空（框在动、画面不动）",
+              ScreenshotSupport.inlineCanvasStaysBlank(hasFrozenBackdrop: true, isInline: true,
+                                                       movingFrame: true))
+        check("N7 松手后照常画像素",
+              !ScreenshotSupport.inlineCanvasStaysBlank(hasFrozenBackdrop: true, isInline: true,
+                                                        movingFrame: false))
         check("N8 没有冻结画面时照旧画像素",
               !ScreenshotSupport.inlineCanvasStaysBlank(hasFrozenBackdrop: false, isInline: true,
-                                                        pendingConfirm: true, movingFrame: true))
+                                                        movingFrame: true))
         check("N9 整窗编辑器没有遮罩可透，照常画像素",
               !ScreenshotSupport.inlineCanvasStaysBlank(hasFrozenBackdrop: true, isInline: false,
-                                                        pendingConfirm: true, movingFrame: true))
+                                                        movingFrame: true))
     }
 
     /// 从就地编辑器重跑滚动截图时，编辑器窗口正压在选区中心；命中自身
@@ -463,28 +639,169 @@ enum EditorSelfTest {
               && oldPixels.minY - newPixels.minY == 60)
         check("Q5b 移动前后像素尺寸不变",
               newPixels.width == oldPixels.width && newPixels.height == oldPixels.height)
-        // The border's 8pt grab band is measured in image pixels through the
-        // zoom, so the hover cursor matches the press that moves the card.
-        let image = CGSize(width: 100, height: 100)
-        check("Q6a 边框抓取带在四条边上",
-              ScreenshotSupport.isOnInlineRim(point: CGPoint(x: 4, y: 50),
-                                              imageSize: image, zoom: 1, rimWidth: 8)
-                  && ScreenshotSupport.isOnInlineRim(point: CGPoint(x: 96, y: 50),
-                                                     imageSize: image, zoom: 1, rimWidth: 8)
-                  && ScreenshotSupport.isOnInlineRim(point: CGPoint(x: 50, y: 4),
-                                                     imageSize: image, zoom: 1, rimWidth: 8)
-                  && ScreenshotSupport.isOnInlineRim(point: CGPoint(x: 50, y: 96),
-                                                     imageSize: image, zoom: 1, rimWidth: 8))
-        check("Q6b 画布中心不是边框",
-              !ScreenshotSupport.isOnInlineRim(point: CGPoint(x: 50, y: 50),
-                                               imageSize: image, zoom: 1, rimWidth: 8))
-        check("Q6c 抓取带按缩放换算成图像像素",
-              ScreenshotSupport.isOnInlineRim(point: CGPoint(x: 12, y: 50),
-                                              imageSize: image, zoom: 0.5, rimWidth: 8))
-        check("Q6d 窄选区整幅都在抓取带内",
-              ScreenshotSupport.isOnInlineRim(point: CGPoint(x: 6, y: 250),
-                                              imageSize: CGSize(width: 12, height: 500),
-                                              zoom: 1, rimWidth: 8))
+    }
+
+    /// 就地选框拖边二次调整：边/角命中、伸缩夹紧与最小尺寸、像素对齐、标注随
+    /// 裁切原点平移。
+    private static func testInlineResize() {
+        func image(width: Int, height: Int) -> CGImage? {
+            guard let context = CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8,
+                bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            context.setFillColor(CGColor(gray: 0.5, alpha: 1))
+            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            return context.makeImage()
+        }
+        let region = CGRect(x: 100, y: 100, width: 200, height: 150)
+        let rim = ScreenshotSupport.inlineRimWidth
+        func edges(_ x: CGFloat, _ y: CGFloat) -> ScreenshotSupport.InlineResizeEdges {
+            ScreenshotSupport.inlineResizeEdges(at: CGPoint(x: x, y: y),
+                                                region: region, rimWidth: rim)
+        }
+        check("Q6a 四条边各自命中对应方向",
+              edges(103, 175) == [.left] && edges(297, 175) == [.right]
+                  && edges(200, 104) == [.bottom] && edges(200, 246) == [.top])
+        check("Q6b 四角命中相邻两条边",
+              edges(103, 246) == [.left, .top] && edges(297, 104) == [.right, .bottom]
+                  && edges(297, 246) == [.right, .top] && edges(103, 104) == [.left, .bottom])
+        check("Q6c 画布中心与框外不命中",
+              edges(200, 175).isEmpty && edges(80, 175).isEmpty && edges(200, 270).isEmpty)
+        check("Q6d 抓取带向框外也有效",
+              edges(95, 175) == [.left] && edges(305, 175) == [.right])
+
+        let screen = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let minimum = ScreenshotSupport.inlineResizeMinimumSize
+        check("Q7a 拖左边只改左边",
+              ScreenshotSupport.resizedInlineRegion(
+                from: region, translation: CGSize(width: -30, height: 0), edges: [.left],
+                within: screen, minimumSize: minimum)
+                  == CGRect(x: 70, y: 100, width: 230, height: 150))
+        check("Q7b 拖角同时改两条边",
+              ScreenshotSupport.resizedInlineRegion(
+                from: region, translation: CGSize(width: 40, height: 20), edges: [.right, .top],
+                within: screen, minimumSize: minimum)
+                  == CGRect(x: 100, y: 100, width: 240, height: 170))
+        check("Q7c 收缩不小于最小尺寸",
+              ScreenshotSupport.resizedInlineRegion(
+                from: region, translation: CGSize(width: -500, height: -300), edges: [.right, .top],
+                within: screen, minimumSize: minimum)
+                  == CGRect(x: 100, y: 100, width: minimum.width, height: minimum.height))
+        check("Q7d 扩展夹在屏幕内",
+              ScreenshotSupport.resizedInlineRegion(
+                from: region, translation: CGSize(width: 2000, height: -2000),
+                edges: [.right, .bottom], within: screen, minimumSize: minimum)
+                  == CGRect(x: 100, y: 0, width: 900, height: 250))
+        let tiny = CGRect(x: 10, y: 10, width: 12, height: 12)
+        check("Q7e 原选区小于最小尺寸时不反向",
+              ScreenshotSupport.resizedInlineRegion(
+                from: tiny, translation: CGSize(width: -50, height: -50),
+                edges: [.right, .top], within: screen, minimumSize: minimum) == tiny)
+
+        let snapped = ScreenshotSupport.snappedToPixels(
+            CGRect(x: 10.2, y: 20.1, width: 100.2, height: 50.2),
+            screenFrame: screen, scale: 2)
+        check("Q8a 选框边缘对齐物理像素",
+              snapped.minX == 10 && snapped.minY == 20
+                  && snapped.maxX == 110.5 && snapped.maxY == 70.5)
+        let pixels = ScreenshotSupport.snappedImagePixelRect(
+            fromCocoa: region, container: screen,
+            imageSize: CGSize(width: 2000, height: 1600))
+        check("Q8b 选框映射到整数像素框（按最近像素取整）",
+              pixels == CGRect(x: 200, y: 1100, width: 400, height: 300))
+
+        let arrow = ScreenshotSupport.Annotation(
+            tool: .arrow,
+            rect: CGRect(x: 20, y: 30, width: 40, height: 20),
+            points: [CGPoint(x: 20, y: 30), CGPoint(x: 60, y: 50)])
+        let shifted = ScreenshotSupport.shifting([arrow], by: CGPoint(x: 12, y: -8))
+        check("Q9 改框时标注按裁切原点平移",
+              shifted.first?.rect == CGRect(x: 32, y: 22, width: 40, height: 20)
+                  && shifted.first?.points == [CGPoint(x: 32, y: 22), CGPoint(x: 72, y: 42)])
+
+        guard let before = image(width: 200, height: 150),
+              let after = image(width: 400, height: 300) else {
+            check("Q10 拖边预览实时换图并平移标注", false)
+            return
+        }
+        let model = ScreenshotEditorModel(image: before, scale: 2)
+        model.annotations = [ScreenshotSupport.Annotation(
+            tool: .rect, rect: CGRect(x: 10, y: 10, width: 40, height: 30))]
+        model.previewInlineResize(
+            to: after,
+            annotations: ScreenshotSupport.shifting(model.annotations, by: CGPoint(x: 5, y: 6)))
+        check("Q10 拖边预览实时换图并平移标注",
+              model.imageSize == CGSize(width: 400, height: 300)
+                  && model.annotations.first?.rect.origin == CGPoint(x: 15, y: 16))
+    }
+
+    /// 控制器里的拖边会话：选区、画布尺寸、窗口与遮罩一起变，松手后换成新
+    /// 裁切并清掉旧取景的撤销；拖回原点则原样还回去。
+    private static func testInlineResizeSession() {
+        guard let screen = NSScreen.screens.first else { return }
+        let frame = screen.frame
+        let originX = (frame.minX + (frame.width - 320) / 2).rounded()
+        let originY = (frame.minY + (frame.height - 200) / 2).rounded()
+        let region = CGRect(x: originX, y: originY, width: 320, height: 200)
+        guard let editor = openInline(region: region),
+              let backdrop = editor.backdropImage else {
+            check("IR0 就地编辑器带冻结帧", false)
+            return
+        }
+        check("IR0 就地编辑器带冻结帧",
+              editor.isInline && backdrop.width > 0 && editor.inlineRegion == region)
+        let mark = ScreenshotSupport.Annotation(
+            tool: .rect, rect: CGRect(x: 20, y: 30, width: 40, height: 30))
+        editor.model.annotations = [mark]
+        let scale = editor.model.scale
+        guard editor.beginInlineRegionResize(edges: [.right, .top], at: .zero) else {
+            check("IR1 就地选区可开始拖边调整", false)
+            editor.discardAndClose()
+            return
+        }
+        check("IR1 就地选区可开始拖边调整，拖动期间画布不画像素", editor.model.hidesPixels)
+        editor.resizeInlineRegion(by: CGSize(width: 40, height: 30), edges: [.right, .top])
+        let grown = CGRect(x: region.minX, y: region.minY,
+                           width: region.width + 40, height: region.height + 30)
+        check("IR2 拖右边/上边后选区与画布一起伸缩",
+              editor.inlineRegion == grown && editor.inlineCanvasSize == grown.size)
+        check("IR3 上边扩出去后标注坐标按裁切原点下移",
+              editor.model.annotations.first?.rect == CGRect(x: 20,
+                                                             y: 30 + 30 * scale,
+                                                             width: 40, height: 30))
+        check("IR4 拖动期间实时换上新裁切",
+              editor.model.imageSize == CGSize(width: grown.width * scale,
+                                               height: grown.height * scale))
+        editor.resizeInlineRegion(by: .zero, edges: [.right, .top])
+        check("IR5 拖回原点选区恢复、预览还原",
+              editor.inlineRegion == region && editor.model.imageSize == CGSize(width: 320 * scale,
+                                                                                height: 200 * scale))
+        editor.endInlineRegionResize()
+        check("IR6 松手后选区未变时保留原标注与画面",
+              !editor.model.hidesPixels
+                  && editor.inlineRegion == region
+                  && editor.model.annotations.first?.rect == mark.rect)
+
+        guard editor.beginInlineRegionResize(edges: [.left], at: .zero) else {
+            check("IR7 左边可再次拖边", false)
+            editor.discardAndClose()
+            return
+        }
+        editor.resizeInlineRegion(by: CGSize(width: 20, height: 0), edges: [.left])
+        let shrunk = CGRect(x: region.minX + 20, y: region.minY,
+                            width: region.width - 20, height: region.height)
+        check("IR7 拖左边内收后选区变窄",
+              editor.inlineRegion == shrunk && editor.inlineCanvasSize == shrunk.size)
+        check("IR8 裁切原点右移后标注同步左移",
+              editor.model.annotations.first?.rect == CGRect(x: 20 - 20 * scale, y: 30,
+                                                             width: 40, height: 30))
+        editor.endInlineRegionResize()
+        check("IR9 松手后画布换成新裁切",
+              editor.model.imageSize == CGSize(width: shrunk.width * scale,
+                                               height: shrunk.height * scale)
+                  && !editor.model.hidesPixels)
+        editor.discardAndClose()
+        wait(0.2)
     }
 
     /// The eyedropper's color type, its stored format and the renderer's

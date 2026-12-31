@@ -13,14 +13,19 @@ struct InlineTextEditor: NSViewRepresentable {
     var font: NSFont
     var textColor: NSColor
     var onCommit: () -> Void
+    /// 输入法组字（marked text）不会走 textDidChange，这里把包含组字的实时
+    /// 内容报给外面，让输入框宽度跟着候选字一起长。
+    var onLiveTextChange: ((String) -> Void)?
 
     func makeNSView(context: Context) -> NSTextView {
         let view = CommittingTextView()
         view.delegate = context.coordinator
         view.placeholder = placeholder
         view.configure(font: font, textColor: textColor, onCommit: onCommit)
+        view.onLiveTextChange = onLiveTextChange
         view.string = text
-        view.selectAll(nil)
+        // 不整段选中：选区底色会让输入框看起来多了一层背景。
+        view.setSelectedRange(NSRange(location: (view.string as NSString).length, length: 0))
         return view
     }
 
@@ -29,9 +34,11 @@ struct InlineTextEditor: NSViewRepresentable {
         guard let view = view as? CommittingTextView else { return }
         view.placeholder = placeholder
         view.configure(font: font, textColor: textColor, onCommit: onCommit)
+        view.onLiveTextChange = onLiveTextChange
         // Typing echoes back through the binding; only an outside change
-        // (another commit stepping in) may replace the string.
-        if view.string != text { view.string = text }
+        // (another commit stepping in) may replace the string. 组字期间
+        // view.string 含临时拼音，不能用绑定值覆盖，否则输入法会被打断。
+        if !view.hasMarkedText(), view.string != text { view.string = text }
     }
 
     func makeCoordinator() -> Coordinator {
@@ -56,12 +63,14 @@ struct InlineTextEditor: NSViewRepresentable {
         func textDidChange(_ notification: Notification) {
             guard let view = notification.object as? NSTextView else { return }
             parent.text = view.string
+            parent.onLiveTextChange?(view.string)
         }
     }
 }
 
 private final class CommittingTextView: NSTextView {
     var onCommit: (() -> Void)?
+    var onLiveTextChange: ((String) -> Void)?
     var placeholder = ""
     private var focusedOnce = false
 
@@ -84,6 +93,20 @@ private final class CommittingTextView: NSTextView {
         isAutomaticTextReplacementEnabled = false
         isAutomaticSpellingCorrectionEnabled = false
         isContinuousSpellCheckingEnabled = false
+    }
+
+    override func setMarkedText(_ string: Any,
+                                selectedRange: NSRange,
+                                replacementRange: NSRange) {
+        super.setMarkedText(string,
+                            selectedRange: selectedRange,
+                            replacementRange: replacementRange)
+        onLiveTextChange?(self.string)
+    }
+
+    override func unmarkText() {
+        super.unmarkText()
+        onLiveTextChange?(self.string)
     }
 
     override func viewDidMoveToWindow() {

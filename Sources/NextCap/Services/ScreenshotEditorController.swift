@@ -140,7 +140,6 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         didSet {
             UserDefaults.standard.set(sticker.rawValue,
                                       forKey: DefaultsKey.screenshotLastSticker)
-            applyStickerToSelection()
         }
     }
     @Published var annotationShadowsEnabled: Bool {
@@ -621,6 +620,7 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
     /// 没有意义，连同按旧坐标算出来的模糊缓存、识别结果一起清掉。
     func reframeInline(to image: CGImage) {
         baseImage = image
+        reflowTexts()
         pixelated = [:]
         softBlurred = [:]
         textRuns = nil
@@ -633,6 +633,45 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         undoStack.removeAll()
         redoStack.removeAll()
         refreshDirtyState()
+    }
+
+    /// 拖边改选区期间实时换上的取景：像素换成新裁切，标注随裁切原点平移并按
+    /// 新画布宽度重排。撤销历史、模糊缓存与识别结果留到松手由 `reframeInline`
+    /// 清理——拖动过程中每帧清一次既卡又会把一次调整拆成多步撤销。
+    func previewInlineResize(to image: CGImage,
+                             annotations shifted: [ScreenshotSupport.Annotation]) {
+        baseImage = image
+        annotations = shifted
+        reflowTexts()
+    }
+
+    /// 从贴纸菜单直接新增一个贴纸：落在当前可见区域中心，按阶梯避开已有贴纸；
+    /// 新贴纸立即成为选中项，接着就能直接拖动微调，工具栏也记住这次选的图案。
+    @discardableResult
+    func insertSticker(_ sticker: ScreenshotSupport.StickerID,
+                       atVisibleCenter visibleCenter: CGPoint) -> UUID {
+        registerUndo()
+        self.sticker = sticker
+        let bounds = CGRect(origin: .zero, size: imageSize)
+        let side = ScreenshotSupport.stickerSide(for: imageSize, scale: scale)
+        let center = ScreenshotSupport.stickerInsertionCenter(
+            preferred: visibleCenter,
+            side: side,
+            scale: scale,
+            within: bounds,
+            avoiding: annotations.filter { $0.tool == .sticker }.map(\.rect))
+        let annotation = ScreenshotSupport.Annotation(
+            tool: .sticker,
+            rect: ScreenshotSupport.stickerRect(centeredAt: center,
+                                                 side: side,
+                                                 within: bounds),
+            text: sticker.rawValue,
+            color: color,
+            customColor: customColor,
+            stroke: stroke)
+        annotations.append(annotation)
+        selectedID = annotation.id
+        return annotation.id
     }
 
     func pasteImage(_ image: CGImage) -> Bool {
@@ -676,6 +715,7 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         }
         let previousRuns = textRuns
         baseImage = expanded
+        reflowTexts()
         if let previousRuns {
             carriedRuns[ObjectIdentifier(expanded)] =
                 previousRuns.map { $0.offsetBy(dx: -rect.minX, dy: -rect.minY) }
@@ -840,12 +880,7 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         }
         if annotations[index].tool == .text {
             annotations[index].textSize = textSize
-            annotations[index].rect = ScreenshotRenderer.textBounds(
-                annotations[index].text,
-                at: annotations[index].rect.origin,
-                textSize: textSize,
-                scale: scale,
-                wrapWidth: annotations[index].textWrapWidth)
+            reflowText(at: index)
         }
     }
 
@@ -872,16 +907,6 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         annotations[index].blurStyle = blurStyle
         annotations[index].blurTextOnly = blurTextOnly
         ensureBlurSamplesForAnnotations()
-    }
-
-    private func applyStickerToSelection() {
-        guard let selectedID,
-              let index = annotations.firstIndex(where: { $0.id == selectedID }),
-              annotations[index].tool == .sticker,
-              annotations[index].text != sticker.rawValue
-        else { return }
-        registerUndo()
-        annotations[index].text = sticker.rawValue
     }
 
     /// Copies only the controls that have meaning for the picked annotation.
@@ -1140,6 +1165,7 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
                                              size: moveOrigin.size)
         } else if annotations[index].points.isEmpty {
             annotations[index].rect = moveOrigin.offsetBy(dx: delta.x, dy: delta.y)
+            reflowText(at: index)
         } else {
             annotations[index].points = movePoints.map {
                 CGPoint(x: $0.x + delta.x, y: $0.y + delta.y)
@@ -1177,11 +1203,12 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
             if origin.x > imageSize.width - minimumWrap {
                 origin.x = max(0, imageSize.width - minimumWrap)
             }
-            let wrap = imageSize.width - origin.x - 6 * scale
+            let wrap = ScreenshotSupport.textWrapWidth(originX: origin.x,
+                                                       imageWidth: imageSize.width,
+                                                       scale: scale)
             var annotation = ScreenshotSupport.Annotation(
                 tool: .text, color: color, customColor: customColor, stroke: stroke,
-                textSize: textSize,
-                textWrapWidth: wrap)
+                textSize: textSize)
             annotation.rect = ScreenshotRenderer.textBounds("", at: origin, textSize: textSize,
                                                             scale: scale, wrapWidth: wrap)
             annotations.append(annotation)
@@ -1448,16 +1475,29 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
             return
         }
         annotations[index].text = trimmed
-        let wrap = annotations[index].textWrapWidth
-            ?? (imageSize.width - annotations[index].rect.minX - 6 * scale)
-        annotations[index].textWrapWidth = wrap
+        reflowText(at: index)
+        newTextID = nil
+    }
+
+    /// 文字按当前位置到截图右边缘的距离折行；编辑态用同一公式，移动、裁切、
+    /// 扩图后都要走这里，避免提交后的渲染和输入框各用一套宽度导致溢出。
+    private func reflowText(at index: Int) {
+        guard annotations.indices.contains(index), annotations[index].tool == .text else { return }
+        let wrap = ScreenshotSupport.textWrapWidth(originX: annotations[index].rect.minX,
+                                                   imageWidth: imageSize.width,
+                                                   scale: scale)
         annotations[index].rect = ScreenshotRenderer.textBounds(
-            trimmed,
+            annotations[index].text,
             at: annotations[index].rect.origin,
             textSize: annotations[index].textSize,
             scale: scale,
             wrapWidth: wrap)
-        newTextID = nil
+    }
+
+    private func reflowTexts() {
+        for index in annotations.indices where annotations[index].tool == .text {
+            reflowText(at: index)
+        }
     }
 
     func applyCrop() {
@@ -1507,6 +1547,7 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
             }
             return moved
         }
+        reflowTexts()
         ensureBlurSamplesForAnnotations()
         cropDraft = nil
         selectedID = nil
@@ -1605,6 +1646,11 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
     private var windowOriginOffsetFromRegion: CGSize?
     /// True from the rim's mouse-down to its mouse-up.
     private var isMovingInlineRegion = false
+    /// 拖边调整选区的起点快照与冻结画面来源，松手即清。
+    private var inlineResizeSession: InlineResizeSession?
+    private var isResizingInlineRegion = false
+    /// 拖边期间接管拖动与松手的本地事件监视器（视图重建也不中断）。
+    private var inlineResizeMonitor: Any?
     /// The display the pinned region sits on, for a scrolling-capture re-run.
     private(set) var inlineDisplayID: CGDirectDisplayID?
     /// The frozen display image the selection dim showed, painted under the
@@ -1614,17 +1660,25 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
     /// Whether the inline tool strip sits above the region (no room below).
     /// When `stripInside` it names the inner edge instead: true = the strip
     /// hugs the region's top edge, false = its bottom edge.
-    private(set) var toolbarAbove = false
+    @Published private(set) var toolbarAbove = false
     /// Neither side of the region has room for the strip's pills (a near or
     /// exactly full-screen region): the strip then lands INSIDE the region,
     /// hugging the edge with more space, over the canvas. The window stays
     /// exactly the region, so nothing escapes the screen and the drag handle
     /// can move the strip out of the way.
-    private(set) var stripInside = false
+    @Published private(set) var stripInside = false
     /// The canvas's leading inset inside the window: zero while the window
     /// centers on the region, positive once the screen edge clamps it. The
     /// canvas must land on the region's pixels whatever the window does.
-    private(set) var canvasLeadingInset: CGFloat = 0
+    @Published private(set) var canvasLeadingInset: CGFloat = 0
+    /// Width of the in-place window; the strip lays its pills out against it.
+    @Published private(set) var inlineWindowWidth: CGFloat = ScreenshotEditorController.inlineStripTargetWidth
+    /// On-screen size of the editable region (Cocoa points). View draws the
+    /// canvas at this size; resize and move keep it in step with `inlineRegion`.
+    @Published private(set) var inlineCanvasSize: CGSize = .zero
+    /// A scrolling result card owns a detached stage, not the captured pixels:
+    /// the edges stay fixed instead of re-cropping a region.
+    private(set) var isDetachedCard = false
     /// The borderless pinned surface cannot host the discard-confirmation
     /// alert, so close requests pass straight through.
     private(set) var isInline = false
@@ -1748,16 +1802,21 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
         presentInline(canvas: card, source: region, detached: true)
     }
 
-    /// Shared by the in-place presentations: `canvas` is where the capture is
-    /// drawn, `source` the region a re-run of the scrolling capture would use.
-    /// `detached` marks a result card: it owns the screen on its own, so the
-    /// selection's dim (and its bright hole) does not come along.
-    private func presentInline(canvas: CGRect, source: CGRect, detached: Bool = false) {
-        model.inlineMode = true
+    /// Where the in-place window sits for a canvas region: window frame
+    /// (Cocoa), pill-slot placement and the canvas's leading inset. Shared by
+    /// the first presentation and every live resize step, so the strip can
+    /// flip sides or tuck inside when the region reaches a screen edge.
+    private struct InlineWindowLayout {
+        let frame: CGRect
+        let width: CGFloat
+        let stripInside: Bool
+        let toolbarAbove: Bool
+        let canvasLeadingInset: CGFloat
+    }
+
+    private func inlineWindowLayout(for canvas: CGRect, screenFrame: CGRect,
+                                    detached: Bool) -> InlineWindowLayout {
         let strip = Self.inlineStripHeight
-        let screen = NSScreen.screens.first { $0.frame.intersects(canvas) } ?? NSScreen.main
-        let screenFrame = screen?.frame ?? NSScreen.pointerVisibleFrame
-        inlineDisplayID = screen?.displayID
         // The strip must never wrap, so the window takes the width the pills
         // need instead of the canvas's; the canvas is pinned inside the wider
         // window and the strip floats out over the dim on either side, where
@@ -1770,23 +1829,48 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
         let spaceBelow = canvas.minY - screenFrame.minY
         let spaceAbove = screenFrame.maxY - canvas.maxY
         let placement = Self.stripPlacement(spaceBelow: spaceBelow, spaceAbove: spaceAbove)
-        self.stripInside = placement.inside
-        self.toolbarAbove = placement.above
-
         let height = placement.inside ? canvas.height : canvas.height + strip
         // Center the window on the canvas; a canvas near the screen edge
         // clamps the window, so the canvas carries its leading inset inside
         // the window instead of sitting centered.
         let x = min(max(canvas.midX - width / 2, screenFrame.minX),
                     max(screenFrame.maxX - width, screenFrame.minX))
-        canvasLeadingInset = canvas.minX - x
+        // Window coordinates run bottom-up from the primary screen's
+        // bottom edge, so the canvas's TOP edge is its maxY. Inside mode
+        // pins the window to the canvas itself; outside modes let the
+        // slot's spare tail overflow off-screen — the pills stay on it.
+        let top = placement.inside
+            ? canvas.maxY
+            : (placement.above ? canvas.maxY + strip : canvas.maxY)
+        return InlineWindowLayout(
+            frame: CGRect(x: x, y: top - height, width: width, height: height),
+            width: width,
+            stripInside: placement.inside,
+            toolbarAbove: placement.above,
+            canvasLeadingInset: canvas.minX - x)
+    }
+
+    /// Shared by the in-place presentations: `canvas` is where the capture is
+    /// drawn, `source` the region a re-run of the scrolling capture would use.
+    /// `detached` marks a result card: it owns the screen on its own, so the
+    /// selection's dim (and its bright hole) does not come along.
+    private func presentInline(canvas: CGRect, source: CGRect, detached: Bool = false) {
+        model.inlineMode = true
+        isDetachedCard = detached
+        let screen = NSScreen.screens.first { $0.frame.intersects(canvas) } ?? NSScreen.main
+        let screenFrame = screen?.frame ?? NSScreen.pointerVisibleFrame
+        inlineDisplayID = screen?.displayID
+        let layout = inlineWindowLayout(for: canvas, screenFrame: screenFrame, detached: detached)
+        stripInside = layout.stripInside
+        toolbarAbove = layout.toolbarAbove
+        canvasLeadingInset = layout.canvasLeadingInset
+        inlineWindowWidth = layout.width
+        inlineCanvasSize = detached ? canvas.size : source.size
 
         let content = ScreenshotEditorView(model: model, controller: self,
                                            inlineRegionSize: canvas.size,
-                                           toolbarAbove: toolbarAbove,
-                                           inlineAvailableWidth: width,
                                            inlineDetached: detached)
-            .frame(width: width, height: height)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         // The pinned window's geometry comes from the canvas alone; the
         // hosted content must not drive the window's size or position.
         let host = NSHostingController(rootView: content)
@@ -1807,25 +1891,19 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
         window.delegate = self
         window.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
         window.level = Self.inlineEditorLevel
-        window.setContentSize(NSSize(width: width, height: height))
+        window.setFrame(layout.frame, display: false)
         inlineRegion = source
         isInline = true
+        syncCanvasPixels()
         // The editing surface keeps the capture's dim, so a scrolling result
         // is edited under the same darkened screen the session used. The
         // selection itself is over: the mask has no bright hole left behind.
         installInlineMask(over: detached ? nil : source)
-        // Window coordinates run bottom-up from the primary screen's
-        // bottom edge, so the canvas's TOP edge is its maxY. Inside mode
-        // pins the window to the canvas itself; outside modes let the
-        // slot's spare tail overflow off-screen — the pills stay on it.
-        window.setFrameTopLeftPoint(CGPoint(x: x,
-                                            y: placement.inside ? canvas.maxY
-                                                : (placement.above ? canvas.maxY + strip : canvas.maxY)))
         // The window is the truth for where the card is. Any move - ours, the
         // system's, or a future path - re-cuts the mask hole through
         // `windowDidMove`, so the dim can never be left behind.
-        windowOriginOffsetFromRegion = CGSize(width: window.frame.minX - source.minX,
-                                              height: window.frame.minY - source.minY)
+        windowOriginOffsetFromRegion = CGSize(width: layout.frame.minX - source.minX,
+                                              height: layout.frame.minY - source.minY)
         // 窗口在 finishShowing 里成为可见；先把 SwiftUI 首帧排版并提交，
         // 让它上屏即是画布本体——否则头几帧是一块透明窗口，框选面板一撤
         // 就透出未压暗的桌面（与遮罩同一瞬间的闪）。
@@ -1833,6 +1911,20 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
         CATransaction.flush()
         window.animationBehavior = .none
         finishShowing(window: window, revealsBeforeActivation: true)
+    }
+
+    /// 拖边改选区时重排窗口、工具条与画布：先记下新的窗口相对选区偏移，
+    /// 再改窗口 frame，`windowDidMove` 回算出的选区才等于新选区而不会把它改回去。
+    private func applyInlineLayout(for region: CGRect, screen: NSScreen) {
+        guard let window else { return }
+        let layout = inlineWindowLayout(for: region, screenFrame: screen.frame, detached: false)
+        windowOriginOffsetFromRegion = CGSize(width: layout.frame.minX - region.minX,
+                                              height: layout.frame.minY - region.minY)
+        inlineWindowWidth = layout.width
+        stripInside = layout.stripInside
+        toolbarAbove = layout.toolbarAbove
+        canvasLeadingInset = layout.canvasLeadingInset
+        window.setFrame(layout.frame, display: true)
     }
 
     /// Re-runs the pinned region as a scrolling capture. The session's mask
@@ -1890,23 +1982,22 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
 
     // MARK: Moving the region
 
-    /// 松手时还没有出图：画布不画拍到的像素，遮罩里的冻结画面从洞里透出来，
-    /// 屏幕上看到的就是一个可以挪的框。工具条照常可用，第一次真正输出这张图时
-    /// 才把它登记成一次截屏（`commitPendingCaptureIfNeeded`）。
+    /// 松手时还没有出图：编辑面照常画出刚拍的画面并保持可编辑，只是先不登记成
+    /// 一次截屏；第一次真正输出这张图时才登记（`commitPendingCaptureIfNeeded`）。
     func beginPendingCapture(_ capture: ScreenshotSelectionController.Capture) {
         isAwaitingCapture = true
         pendingCapture = capture
         syncCanvasPixels()
     }
 
-    /// 画布该不该留空：就地编辑、有冻结帧、而且还没出图或正在拖框时留空。整窗
-    /// 编辑器没有遮罩垫底，关掉冻结时也没有静止画面可以透出来，那时照旧画像素。
+    /// 画布该不该留空：只在就地编辑、有冻结帧、而且正在拖框/拖边时留空。松手后
+    /// 必须照常画像素——整块透明的画布会把点击漏给下面的遮罩面板，编辑随之全失效；
+    /// 整窗编辑器没有遮罩垫底，关掉冻结时也没有静止画面可以透出来，照旧画像素。
     private func syncCanvasPixels() {
         model.hidesPixels = ScreenshotSupport.inlineCanvasStaysBlank(
             hasFrozenBackdrop: backdropImage != nil,
             isInline: isInline,
-            pendingConfirm: isAwaitingCapture,
-            movingFrame: isMovingInlineRegion)
+            movingFrame: isMovingInlineRegion || isResizingInlineRegion)
     }
 
     /// 待确认的图终于出了：登记成一次截屏——最近捕获、图库与菜单栏提示都在这一刻。
@@ -1932,11 +2023,15 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
     /// still shows through the hole while the canvas stops painting, so the
     /// screen reads as a frame sliding rather than a picture being carried.
     /// On release the canvas re-crops to where the frame landed.
-    func beginInlineRegionMove() {
-        guard isInline else { return }
+    @discardableResult
+    func beginInlineRegionMove() -> Bool {
+        guard isInline, !isDetachedCard, !isResizingInlineRegion, let inlineRegion else {
+            return false
+        }
         inlineMoveStartRegion = inlineRegion
         isMovingInlineRegion = true
         syncCanvasPixels()
+        return true
     }
 
     func moveInlineRegion(by translation: CGSize) {
@@ -1944,9 +2039,16 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
         else { return }
         let maxX = max(screen.frame.minX, screen.frame.maxX - start.width)
         let maxY = max(screen.frame.minY, screen.frame.maxY - start.height)
-        let moved = CGRect(x: min(max(start.minX + translation.width, screen.frame.minX), maxX),
-                           y: min(max(start.minY + translation.height, screen.frame.minY), maxY),
-                           width: start.width, height: start.height)
+        let raw = CGRect(x: min(max(start.minX + translation.width, screen.frame.minX), maxX),
+                         y: min(max(start.minY + translation.height, screen.frame.minY), maxY),
+                         width: start.width, height: start.height)
+        // 选框落在物理像素上：窗口、遮罩洞与松手后的裁切共用同一格，裁出来
+        // 的像素尺寸才和框分毫不差，不会多出一像素把画面缩放软掉。
+        let scale = screen.backingScaleFactor > 0 ? screen.backingScaleFactor : 1
+        let moved = CGRect(
+            x: screen.frame.minX + ((raw.minX - screen.frame.minX) * scale).rounded() / scale,
+            y: screen.frame.minY + ((raw.minY - screen.frame.minY) * scale).rounded() / scale,
+            width: start.width, height: start.height)
         let current = inlineRegion ?? start
         guard moved != current else { return }
         inlineRegion = moved
@@ -1974,14 +2076,174 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
     /// 一直显示的就是这块冻结画面，所以看不见任何裁切动作。
     private func reframeInlineCapture(_ region: CGRect) {
         guard let backdrop = backdropImage, let screen = inlineScreen() else { return }
-        let pixelRect = ScreenshotSupport.imagePixelRect(
-            fromView: ScreenshotSupport.flippedViewRect(fromCocoa: region,
-                                                        screenFrame: screen.frame),
-            viewSize: screen.frame.size,
+        let clamped = ScreenshotSupport.snappedImagePixelRect(
+            fromCocoa: region,
+            container: screen.frame,
             imageSize: CGSize(width: backdrop.width, height: backdrop.height))
-        let display = CGRect(x: 0, y: 0, width: backdrop.width, height: backdrop.height)
-        let clamped = pixelRect.integral.intersection(display)
         guard !clamped.isEmpty, let crop = backdrop.cropping(to: clamped) else { return }
+        model.reframeInline(to: crop)
+    }
+
+    // MARK: Resizing the region
+
+    /// 拖边时从哪里重新取景：有冻结帧就从整屏冻结画面取（四边都能扩）；没有
+    /// 冻结帧时只有松手那张图，只能在原图范围内收。
+    private struct InlineResizeSession {
+        let startRegion: CGRect
+        let startImage: CGImage
+        let source: CGImage
+        let bounds: CGRect
+        let pixelRect: (CGRect) -> CGRect
+        let startPixelRect: CGRect
+        let startAnnotations: [ScreenshotSupport.Annotation]
+    }
+
+    /// 拖边起点快照：起点选区、原图、取景来源与映射、起点像素框和标注。
+    private func makeInlineResizeSession(region: CGRect,
+                                         screen: NSScreen) -> InlineResizeSession? {
+        guard region.width > 0, region.height > 0 else { return nil }
+        let startImage = model.baseImage
+        let session: InlineResizeSession
+        if let backdrop = backdropImage {
+            let screenFrame = screen.frame
+            let imageSize = CGSize(width: backdrop.width, height: backdrop.height)
+            guard let startPixels = optionalSnappedPixels(region, container: screenFrame,
+                                                          imageSize: imageSize,
+                                                          source: backdrop) else { return nil }
+            session = InlineResizeSession(
+                startRegion: region, startImage: startImage, source: backdrop,
+                bounds: screenFrame,
+                pixelRect: { rect in
+                    ScreenshotSupport.snappedImagePixelRect(fromCocoa: rect,
+                                                            container: screenFrame,
+                                                            imageSize: imageSize)
+                },
+                startPixelRect: startPixels,
+                startAnnotations: model.annotations)
+        } else {
+            let imageSize = CGSize(width: startImage.width, height: startImage.height)
+            guard let startPixels = optionalSnappedPixels(region, container: region,
+                                                          imageSize: imageSize,
+                                                          source: startImage) else { return nil }
+            session = InlineResizeSession(
+                startRegion: region, startImage: startImage, source: startImage,
+                bounds: region,
+                pixelRect: { rect in
+                    ScreenshotSupport.snappedImagePixelRect(fromCocoa: rect,
+                                                            container: region,
+                                                            imageSize: imageSize)
+                },
+                startPixelRect: startPixels,
+                startAnnotations: model.annotations)
+        }
+        return session
+    }
+
+    private func optionalSnappedPixels(_ region: CGRect, container: CGRect,
+                                       imageSize: CGSize, source: CGImage) -> CGRect? {
+        let rect = ScreenshotSupport.snappedImagePixelRect(fromCocoa: region,
+                                                           container: container,
+                                                           imageSize: imageSize)
+        guard !rect.isEmpty, rect.width >= 1, rect.height >= 1,
+              source.cropping(to: rect) != nil else { return nil }
+        return rect
+    }
+
+    /// 就地选框边缘的命中结果：悬停光标、光标区域与游标图都走这一份。
+    func inlineResizeEdges(at point: CGPoint) -> ScreenshotSupport.InlineResizeEdges {
+        guard isInline, !isDetachedCard, let region = inlineRegion else { return [] }
+        return ScreenshotSupport.inlineResizeEdges(at: point, region: region,
+                                                   rimWidth: ScreenshotSupport.inlineRimWidth)
+    }
+
+    /// 抓住选框的一条边或一个角开始二次调整大小。拖边期间用本地事件监视器守候
+    /// 拖动与松手：窗口和工具条随新选区改位改形，SwiftUI 可能重建边缘视图，普通
+    /// 视图事件会跟着中断。
+    @discardableResult
+    func beginInlineRegionResize(edges: ScreenshotSupport.InlineResizeEdges,
+                                 at start: CGPoint) -> Bool {
+        guard isInline, !isDetachedCard, !isMovingInlineRegion, !isResizingInlineRegion,
+              !edges.isEmpty,
+              let region = inlineRegion, let screen = inlineScreen(),
+              let session = makeInlineResizeSession(region: region, screen: screen)
+        else { return false }
+        inlineResizeSession = session
+        isResizingInlineRegion = true
+        syncCanvasPixels()
+        inlineResizeMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.leftMouseDragged, .leftMouseUp]) { [weak self] event in
+            guard let self, self.isResizingInlineRegion else { return event }
+            let now = NSEvent.mouseLocation
+            self.resizeInlineRegion(
+                by: CGSize(width: now.x - start.x, height: now.y - start.y),
+                edges: edges)
+            if event.type == .leftMouseUp { self.endInlineRegionResize() }
+            return nil
+        }
+        return true
+    }
+
+    /// 拖边中的一帧：选框按被抓的边伸缩并夹在屏幕内、对齐物理像素，画布实时
+    /// 换成新裁切，标注反向平移贴在原内容上，窗口、工具条与遮罩洞同步跟上。
+    /// 画布本身仍不画像素（`hidesPixels`），遮罩洞里透出的冻结画面始终是那
+    /// 一张，屏幕上看到的是边框在动而不是画面被裁。
+    func resizeInlineRegion(by translation: CGSize,
+                            edges: ScreenshotSupport.InlineResizeEdges) {
+        guard isResizingInlineRegion, let session = inlineResizeSession,
+              let screen = inlineScreen() else { return }
+        let scale = screen.backingScaleFactor > 0 ? screen.backingScaleFactor : 1
+        let raw = ScreenshotSupport.resizedInlineRegion(
+            from: session.startRegion,
+            translation: translation,
+            edges: edges,
+            within: session.bounds,
+            minimumSize: ScreenshotSupport.inlineResizeMinimumSize)
+        let region = ScreenshotSupport.snappedToPixels(raw, screenFrame: screen.frame, scale: scale)
+        guard region != inlineRegion else { return }
+        let pixelRect = session.pixelRect(region)
+        let bounds = CGRect(origin: .zero,
+                            size: CGSize(width: session.source.width,
+                                         height: session.source.height))
+        let clamped = pixelRect.intersection(bounds)
+        guard !clamped.isEmpty, clamped.width >= 1, clamped.height >= 1,
+              let crop = session.source.cropping(to: clamped) else { return }
+        let shift = CGPoint(x: session.startPixelRect.minX - clamped.minX,
+                            y: session.startPixelRect.minY - clamped.minY)
+        let shifted = ScreenshotSupport.shifting(session.startAnnotations, by: shift)
+        inlineRegion = region
+        inlineCanvasSize = region.size
+        applyInlineLayout(for: region, screen: screen)
+        updateInlineMaskHole(region)
+        model.previewInlineResize(to: crop, annotations: shifted)
+    }
+
+    /// 松手落定：撤销历史、缓存与识别结果绑在旧像素上，跨尺寸撤销没有意义，
+    /// 统一由 `reframeInline` 清掉；选区被拖回原点时把预览原样还回去。
+    func endInlineRegionResize() {
+        guard isResizingInlineRegion else { return }
+        if let monitor = inlineResizeMonitor {
+            NSEvent.removeMonitor(monitor)
+            inlineResizeMonitor = nil
+        }
+        let session = inlineResizeSession
+        inlineResizeSession = nil
+        isResizingInlineRegion = false
+        defer { syncCanvasPixels() }
+        InlineResizeCursor.cursor(for: inlineResizeEdges(at: NSEvent.mouseLocation)).set()
+        guard let session, let region = inlineRegion else { return }
+        guard region != session.startRegion else {
+            model.previewInlineResize(to: session.startImage,
+                                      annotations: session.startAnnotations)
+            return
+        }
+        updateInlineMaskHole(region)
+        let pixelRect = session.pixelRect(region)
+        let bounds = CGRect(origin: .zero,
+                            size: CGSize(width: session.source.width,
+                                         height: session.source.height))
+        let clamped = pixelRect.intersection(bounds)
+        guard !clamped.isEmpty, clamped.width >= 1, clamped.height >= 1,
+              let crop = session.source.cropping(to: clamped) else { return }
         model.reframeInline(to: crop)
     }
 
@@ -2597,6 +2859,10 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate, ObservableOb
         if let pickCancelMonitor {
             NSEvent.removeMonitor(pickCancelMonitor)
             self.pickCancelMonitor = nil
+        }
+        if let inlineResizeMonitor {
+            NSEvent.removeMonitor(inlineResizeMonitor)
+            self.inlineResizeMonitor = nil
         }
         if let keyMonitor {
             NSEvent.removeMonitor(keyMonitor)

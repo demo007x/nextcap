@@ -83,6 +83,10 @@ private struct StatusMenuContent: View {
     private var clipboardShortcutRaw = GlobalShortcut.screenshotClipboardDefault.storageValue
     @AppStorage(DefaultsKey.screenshotClipboardShortcutEnabled)
     private var clipboardShortcutEnabled = false
+    @AppStorage(DefaultsKey.screenshotLocalImageShortcut)
+    private var localImageShortcutRaw = GlobalShortcut.screenshotLocalImageDefault.storageValue
+    @AppStorage(DefaultsKey.screenshotLocalImageShortcutEnabled)
+    private var localImageShortcutEnabled = false
 
     var body: some View {
         let general = l10n.s
@@ -150,6 +154,13 @@ private struct StatusMenuContent: View {
         .menuShortcut(raw: clipboardShortcutRaw,
                       enabled: clipboardShortcutEnabled,
                       fallback: .screenshotClipboardDefault)
+
+        Button(strings.editLocalImage) {
+            ScreenshotService.shared.openLocalImage()
+        }
+        .menuShortcut(raw: localImageShortcutRaw,
+                      enabled: localImageShortcutEnabled,
+                      fallback: .screenshotLocalImageDefault)
 
         Divider()
 

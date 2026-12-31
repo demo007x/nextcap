@@ -13,9 +13,6 @@ struct ScreenshotEditorView: View {
     /// then fills exactly that rectangle and a compact tool strip floats
     /// beside it instead of the full window chrome.
     var inlineRegionSize: CGSize? = nil
-    var toolbarAbove: Bool = false
-    /// Width of the in-place window, which the tool strip may fill.
-    var inlineAvailableWidth: CGFloat? = nil
     /// A scrolling capture's result card: the canvas keeps the page's width
     /// and scrolls vertically instead of being fitted into a small box.
     var inlineDetached = false
@@ -42,6 +39,10 @@ struct ScreenshotEditorView: View {
     @State private var footerHeight = ScreenshotSupport.editorWrappedFooterHeight
     @State private var toolOptionsShown = false
     @State private var colorCopyFlash = false
+    /// 正在编辑的标注 id 与包含输入法组字的实时文本，用来让输入框宽度
+    /// 跟候选字一起增长，而不是只按已提交的绑定文本算宽度。
+    @State private var liveEditingTextID: UUID?
+    @State private var liveEditingText = ""
     @State private var shareAnchor = ShelfSharePickerAnchor.Anchor()
     @AppStorage(DefaultsKey.screenshotToolOrder) private var toolOrderRaw =
         ScreenshotSupport.Tool.defaultOrderStorage
@@ -114,7 +115,8 @@ struct ScreenshotEditorView: View {
     /// region has room for the strip, it lands INSIDE, hugging the roomier
     /// edge over the canvas.
     private var inlineBody: some View {
-        let region = inlineRegionSize ?? .zero
+        // 就地选区拖边时画布跟着实时变大变小；结果卡是固定大小的舞台。
+        let region = inlineDetached ? (inlineRegionSize ?? .zero) : controller.inlineCanvasSize
         return Group {
             if controller.stripInside {
                 ZStack(alignment: .topLeading) {
@@ -124,13 +126,18 @@ struct ScreenshotEditorView: View {
                 }
             } else {
                 VStack(spacing: 0) {
-                    if toolbarAbove { inlineToolbarSlot }
+                    if controller.toolbarAbove { inlineToolbarSlot }
                     inlineCanvas(width: region.width, height: region.height)
                         .padding(.leading, controller.canvasLeadingInset)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    if !toolbarAbove { inlineToolbarSlot }
+                    if !controller.toolbarAbove { inlineToolbarSlot }
                 }
             }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        // 窗口尺寸随选区改后，之前拖到别处的工具条可能已经出界，回到默认槽位。
+        .onChange(of: controller.inlineCanvasSize) { _, _ in
+            if !stripDragging { stripOffset = .zero }
         }
         .coordinateSpace(.named(InlineCoordinateSpace.root))
         .ignoresSafeArea()
@@ -237,10 +244,10 @@ struct ScreenshotEditorView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, InlineToolbarStyle.windowInset)
-        .padding(.top, toolbarAbove ? 0 : InlineToolbarStyle.canvasGap)
-        .padding(.bottom, toolbarAbove ? InlineToolbarStyle.canvasGap : 0)
+        .padding(.top, controller.toolbarAbove ? 0 : InlineToolbarStyle.canvasGap)
+        .padding(.bottom, controller.toolbarAbove ? InlineToolbarStyle.canvasGap : 0)
         .frame(height: ScreenshotEditorController.inlineStripHeight,
-               alignment: toolbarAbove ? .bottom : .top)
+               alignment: controller.toolbarAbove ? .bottom : .top)
     }
 
     /// Inside mode: neither screen edge has room, so the strip hugs the
@@ -253,10 +260,10 @@ struct ScreenshotEditorView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, InlineToolbarStyle.windowInset)
-        .padding(.top, toolbarAbove ? InlineToolbarStyle.canvasGap : 0)
-        .padding(.bottom, toolbarAbove ? 0 : InlineToolbarStyle.canvasGap)
+        .padding(.top, controller.toolbarAbove ? InlineToolbarStyle.canvasGap : 0)
+        .padding(.bottom, controller.toolbarAbove ? 0 : InlineToolbarStyle.canvasGap)
         .frame(maxWidth: .infinity, maxHeight: .infinity,
-               alignment: toolbarAbove ? .top : .bottom)
+               alignment: controller.toolbarAbove ? .top : .bottom)
     }
 
     /// Two levels, the way modern capture tools annotate: the tools with
@@ -266,9 +273,9 @@ struct ScreenshotEditorView: View {
     /// side the strip is on. Light whatever the system appearance, so it
     /// reads the same on a dark desktop.
     private var inlineToolbar: some View {
-        VStack(alignment: toolbarAbove ? .trailing : .leading,
+        VStack(alignment: controller.toolbarAbove ? .trailing : .leading,
                spacing: InlineToolbarStyle.levelSpacing) {
-            if toolbarAbove {
+            if controller.toolbarAbove {
                 inlineChipRow
                     .padding(.trailing, InlineToolbarStyle.stagger)
                 inlinePrimaryPill
@@ -362,8 +369,7 @@ struct ScreenshotEditorView: View {
 
     /// Width the first pill may take: the strip's width less its inset.
     private var inlinePillMaxWidth: CGFloat {
-        (inlineAvailableWidth ?? ScreenshotEditorController.inlineMinWindowWidth)
-            - InlineToolbarStyle.windowInset * 2
+        controller.inlineWindowWidth - InlineToolbarStyle.windowInset * 2
     }
 
     /// The first pill: as many tools as truly fit, in the user's order with a
@@ -581,7 +587,7 @@ struct ScreenshotEditorView: View {
                     .fixedSize()
                     .transition(.opacity
                         .combined(with: .scale(scale: 0.94,
-                                               anchor: toolbarAbove ? .top : .bottom)))
+                                               anchor: controller.toolbarAbove ? .top : .bottom)))
             }
         }
         .allowsHitTesting(false)
@@ -595,7 +601,7 @@ struct ScreenshotEditorView: View {
         let inset = InlineToolbarStyle.windowInset
         let maxX = max(inset, inlineRootSize.width - inset - hintBubbleSize.width)
         let x = min(max(hint.frame.midX - hintBubbleSize.width / 2, inset), maxX)
-        let y = toolbarAbove
+        let y = controller.toolbarAbove
             ? hint.frame.minY - hintBubbleSize.height - 6
             : hint.frame.maxY + 6
         return CGPoint(x: x, y: y)
@@ -1017,6 +1023,9 @@ struct ScreenshotEditorView: View {
             }
         }
         .gesture(canvasGesture(zoom: zoom, available: available, canvasSize: canvasSize))
+        .overlay(AnnotationLayerMenuOverlay(model: model,
+                                            zoom: zoom,
+                                            pad: model.backdropPaddingPixels))
         .onContinuousHover { phase in
             switch phase {
             case .active(let location):
@@ -1229,6 +1238,13 @@ struct ScreenshotEditorView: View {
                     controller.canvasScroll.scroll(by: delta)
                     return
                 }
+                if pan.movingFrame {
+                    let current = NSEvent.mouseLocation
+                    controller.moveInlineRegion(
+                        by: CGSize(width: current.x - pan.frameStartScreen.x,
+                                   height: current.y - pan.frameStartScreen.y))
+                    return
+                }
                 if !dragInFlight, Self.spaceIsHeld {
                     pan.inFlight = true
                     pan.lastScreenPoint = NSEvent.mouseLocation
@@ -1244,6 +1260,17 @@ struct ScreenshotEditorView: View {
                    startsPan(at: startPoint, canvasSize: canvasSize, available: available) {
                     if hypot(value.translation.width, value.translation.height) >= 3 {
                         commitEditingTextIfNeeded()
+                        // 就地编辑且画布未被放大时，空白处拖动的是整个选区框：
+                        // 选框边缘让给了拖边改大小，整框移动改由画布空白承担。
+                        // 放大后这里的拖动仍归视口平移。
+                        if inlineRegionSize != nil, !inlineDetached,
+                           !isPannable(canvas: canvasSize, available: available),
+                           controller.beginInlineRegionMove() {
+                            pan.movingFrame = true
+                            pan.frameStartScreen = NSEvent.mouseLocation
+                            NSCursor.closedHand.set()
+                            return
+                        }
                         pan.inFlight = true
                         pan.lastScreenPoint = NSEvent.mouseLocation
                         NSCursor.closedHand.set()
@@ -1274,6 +1301,14 @@ struct ScreenshotEditorView: View {
                 if pan.inFlight {
                     pan.inFlight = false
                     NSCursor.arrow.set()
+                    return
+                }
+                if pan.movingFrame {
+                    pan.movingFrame = false
+                    controller.endInlineRegionMove()
+                    updateHoverCursor(at: imagePoint(from: value.location, zoom: zoom),
+                                      zoom: zoom,
+                                      pannable: isPannable(canvas: canvasSize, available: available))
                     return
                 }
                 let startPoint = imagePoint(from: value.startLocation, zoom: zoom)
@@ -1332,15 +1367,14 @@ struct ScreenshotEditorView: View {
     }
 
     private func updateHoverCursor(at point: CGPoint, zoom: CGFloat, pannable: Bool) {
-        // The border's grab band keeps the hand whatever tool is active: the
-        // press there moves the card, so a tool's crosshair would promise an
-        // interaction the edge does not have.
-        if !inlineDetached, inlineRegionSize != nil,
-           ScreenshotSupport.isOnInlineRim(point: point, imageSize: model.imageSize,
-                                           zoom: zoom,
-                                           rimWidth: RegionMoveBorderView.rimWidth) {
-            NSCursor.openHand.set()
-            return
+        // 选框边缘是拖边改大小的抓取带：光标必须和按下后的动作一致，所以用
+        // 屏幕坐标问同一套边命中，工具自己的十字/手形不得盖过它。
+        if !inlineDetached, inlineRegionSize != nil {
+            let edges = controller.inlineResizeEdges(at: NSEvent.mouseLocation)
+            if !edges.isEmpty {
+                InlineResizeCursor.cursor(for: edges).set()
+                return
+            }
         }
         // The same rule a press follows: a spotlight region offers only its
         // handles and edge while its tool is active, and expanding the canvas
@@ -1554,6 +1588,8 @@ struct ScreenshotEditorView: View {
         guard let selectedID = model.selectedID,
               let selected = model.annotations.first(where: { $0.id == selectedID })
         else { return }
+        // 正在输入的文本框已由就地编辑器画实线框，再叠一层虚线选框会成双框。
+        if selected.tool == .text, model.editingTextID == selected.id { return }
         let scale = model.scale
         cg.setStrokeColor(CGColor(srgbRed: 0.04, green: 0.52, blue: 1, alpha: 0.9))
         cg.setLineWidth(1.5 * scale)
@@ -1631,8 +1667,11 @@ struct ScreenshotEditorView: View {
             // wrap there and the field hugs its text vertically downward, so
             // nothing paints outside the region and an empty field is not a
             // band across it.
-            let wrap = model.imageSize.width - annotation.rect.minX - 6 * model.scale
-            let layout = ScreenshotRenderer.textLayout(model.editingText,
+            let wrap = ScreenshotSupport.textWrapWidth(originX: annotation.rect.minX,
+                                                       imageWidth: model.imageSize.width,
+                                                       scale: model.scale)
+            let liveText = liveEditingTextID == editingID ? liveEditingText : model.editingText
+            let layout = ScreenshotRenderer.textLayout(liveText,
                                                        textSize: annotation.textSize,
                                                        scale: model.scale,
                                                        wrapWidth: wrap)
@@ -1641,12 +1680,14 @@ struct ScreenshotEditorView: View {
                              placeholder: strings.textPlaceholder,
                              font: .systemFont(ofSize: fontSize, weight: .semibold),
                              textColor: ScreenshotRenderer.nsColor(for: annotation),
-                             onCommit: { model.commitText(editingID) })
+                             onCommit: { model.commitText(editingID) },
+                             onLiveTextChange: { text in
+                                 liveEditingTextID = editingID
+                                 liveEditingText = text
+                             })
                 .frame(width: innerWidth, height: layout.height * zoom)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)
-                .background(.black.opacity(0.35),
-                            in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .strokeBorder(Color.accentColor.opacity(0.7), lineWidth: 1)
@@ -2219,11 +2260,40 @@ struct ScreenshotEditorView: View {
         .accessibilityLabel(strings.arrowStyleLabel)
     }
 
+    /// 菜单点一下贴纸就直接放进画布：落在当前视口中心，连点按阶梯避开已有贴纸；
+    /// 每次点都是新增并选中，工具保持贴纸，接着就能直接拖动微调。
+    private func insertStickerFromMenu(_ sticker: ScreenshotSupport.StickerID) {
+        commitEditingTextIfNeeded()
+        if model.tool != .sticker { model.tool = .sticker }
+        model.insertSticker(sticker, atVisibleCenter: visibleCanvasCenterInImagePixels())
+    }
+
+    /// 当前视口中心对应的图像像素点（左上原点）。放大/滚动后图片几何中心可能已在
+    /// 视口外，菜单插入的贴纸要落在看得见的地方。
+    private func visibleCanvasCenterInImagePixels() -> CGPoint {
+        let fallback = CGPoint(x: model.imageSize.width / 2, y: model.imageSize.height / 2)
+        let zoom = model.currentDisplayZoom
+        guard zoom > 0, let scroll = controller.canvasScroll.scrollView else { return fallback }
+        let clip = scroll.contentView.bounds
+        guard clip.width > 1, clip.height > 1 else { return fallback }
+        let pad = model.backdropPaddingPixels
+        let content = CGSize(width: model.imageSize.width + pad * 2,
+                             height: model.imageSize.height + pad * 2)
+        let canvas = CGSize(width: content.width * zoom, height: content.height * zoom)
+        let edgeMargin: CGFloat = inlineRegionSize != nil ? 0 : Self.canvasMargin
+        let leading = max((clip.width - canvas.width) / 2, edgeMargin)
+        let top = max((clip.height - canvas.height) / 2, edgeMargin)
+        let point = CGPoint(x: (clip.midX - leading) / zoom - pad,
+                            y: (clip.midY - top) / zoom - pad)
+        return CGPoint(x: min(max(point.x, 0), model.imageSize.width),
+                       y: min(max(point.y, 0), model.imageSize.height))
+    }
+
     private func stickerMenu(horizontalPadding: CGFloat = 7) -> some View {
         Menu {
             ForEach(ScreenshotSupport.StickerID.allCases, id: \.self) { sticker in
                 Button {
-                    model.sticker = sticker
+                    insertStickerFromMenu(sticker)
                 } label: {
                     // The current sticker already shows on the toolbar button;
                     // a checkmark here repeats it and pushes the rows right.
@@ -2979,13 +3049,82 @@ private final class CanvasPanState {
     var inFlight = false
     /// Last pointer position in screen points, where a pan's delta is read.
     var lastScreenPoint = CGPoint.zero
+    /// 就地编辑时空白处拖动整框（`inFlight` 专指视口平移）。
+    var movingFrame = false
+    var frameStartScreen = CGPoint.zero
 }
 
-/// The capture's own rim: dragging it slides the whole frame over the frozen
-/// screen. Tracked in AppKit rather than a SwiftUI gesture, because the
-/// window follows the pointer — a gesture measured in the window's space
-/// has its translation eaten by the movement it causes, which read as a
-/// reversed, unresponsive drag. Screen coordinates never move with us.
+/// 就地选框边缘的调整光标。四边与四角都直接对应拖动后会调整的边：macOS 15+
+/// 用系统自带的框边调整光标，旧系统退回左右/上下箭头与自绘的双向对角箭头。
+enum InlineResizeCursor {
+    static func cursor(for edges: ScreenshotSupport.InlineResizeEdges) -> NSCursor {
+        guard !edges.isEmpty else { return .arrow }
+        let left = edges.contains(.left), right = edges.contains(.right)
+        let top = edges.contains(.top), bottom = edges.contains(.bottom)
+        if #available(macOS 15.0, *) {
+            let position: NSCursor.FrameResizePosition
+            switch (left, right, top, bottom) {
+            case (true, _, _, true): position = .bottomLeft
+            case (true, _, true, _): position = .topLeft
+            case (_, true, _, true): position = .bottomRight
+            case (_, true, true, _): position = .topRight
+            case (true, _, _, _): position = .left
+            case (_, true, _, _): position = .right
+            case (_, _, true, _): position = .top
+            case (_, _, _, true): position = .bottom
+            default: return .arrow
+            }
+            return .frameResize(position: position, directions: .all)
+        }
+        switch (left || right, top || bottom) {
+        case (true, false): return .resizeLeftRight
+        case (false, true): return .resizeUpDown
+        case (true, true):
+            return diagonalCursor(descending: (left && top) || (right && bottom))
+        default: return .arrow
+        }
+    }
+
+    private static func diagonalCursor(descending: Bool) -> NSCursor {
+        let size = NSSize(width: 24, height: 24)
+        let image = NSImage(size: size)
+        image.lockFocus()
+        let a = CGPoint(x: 5, y: descending ? 19 : 5)
+        let b = CGPoint(x: 19, y: descending ? 5 : 19)
+        func diagonalPath(width: CGFloat) -> NSBezierPath {
+            let path = NSBezierPath()
+            path.lineWidth = width
+            path.lineCapStyle = .round
+            path.lineJoinStyle = .round
+            path.move(to: a)
+            path.line(to: b)
+            for (tip, other) in [(a, b), (b, a)] {
+                let dx = other.x - tip.x, dy = other.y - tip.y
+                let length = max(hypot(dx, dy), 0.001)
+                let ux = dx / length, uy = dy / length
+                let angle: CGFloat = 0.55
+                for sign in [CGFloat(1), -1] {
+                    let c = cos(angle * sign), s = sin(angle * sign)
+                    path.move(to: tip)
+                    path.line(to: CGPoint(x: tip.x + (ux * c - uy * s) * 4.5,
+                                          y: tip.y + (ux * s + uy * c) * 4.5))
+                }
+            }
+            return path
+        }
+        NSColor.white.withAlphaComponent(0.95).setStroke()
+        diagonalPath(width: 3.2).stroke()
+        NSColor.black.setStroke()
+        diagonalPath(width: 1.5).stroke()
+        image.unlockFocus()
+        return NSCursor(image: image, hotSpot: NSPoint(x: 12, y: 12))
+    }
+}
+
+/// The capture's own rim: dragging an edge or corner resizes the region, the
+/// canvas and mask hole following live. Tracked in AppKit and screen
+/// coordinates because the window moves/resizes under the pointer — a gesture
+/// measured in window space would feed its own motion back into the delta.
 private struct RegionMoveBorder: NSViewRepresentable {
     let controller: ScreenshotEditorController
 
@@ -3005,10 +3144,11 @@ private struct RegionMoveBorder: NSViewRepresentable {
 private final class RegionMoveBorderView: NSView {
     weak var controller: ScreenshotEditorController?
     /// Hit width of the rim in points.
-    static let rimWidth: CGFloat = 8
-    private var dragStart: CGPoint?
+    static let rimWidth: CGFloat = ScreenshotSupport.inlineRimWidth
 
     override var isOpaque: Bool { false }
+    /// 与 SwiftUI 根坐标一致（左上原点），光标区域按上/下边对应上下调整。
+    override var isFlipped: Bool { true }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard let hit = super.hitTest(point) else { return nil }
@@ -3017,21 +3157,35 @@ private final class RegionMoveBorderView: NSView {
     }
 
     override func resetCursorRects() {
-        let width = Self.rimWidth
-        addCursorRect(CGRect(x: 0, y: 0, width: bounds.width, height: width),
-                      cursor: .openHand)
-        addCursorRect(CGRect(x: 0, y: bounds.height - width,
-                             width: bounds.width, height: width),
-                      cursor: .openHand)
-        addCursorRect(CGRect(x: 0, y: 0, width: width, height: bounds.height),
-                      cursor: .openHand)
-        addCursorRect(CGRect(x: bounds.width - width, y: 0,
-                             width: width, height: bounds.height),
-                      cursor: .openHand)
+        let w = min(Self.rimWidth, min(bounds.width, bounds.height) / 2)
+        guard w > 0 else { return }
+        let width = bounds.width
+        let height = bounds.height
+        addCursorRect(CGRect(x: w, y: 0, width: max(width - 2 * w, 0), height: w),
+                      cursor: InlineResizeCursor.cursor(for: [.top]))
+        addCursorRect(CGRect(x: w, y: height - w, width: max(width - 2 * w, 0), height: w),
+                      cursor: InlineResizeCursor.cursor(for: [.bottom]))
+        addCursorRect(CGRect(x: 0, y: w, width: w, height: max(height - 2 * w, 0)),
+                      cursor: InlineResizeCursor.cursor(for: [.left]))
+        addCursorRect(CGRect(x: width - w, y: w, width: w, height: max(height - 2 * w, 0)),
+                      cursor: InlineResizeCursor.cursor(for: [.right]))
+        addCursorRect(CGRect(x: 0, y: 0, width: w, height: w),
+                      cursor: InlineResizeCursor.cursor(for: [.left, .top]))
+        addCursorRect(CGRect(x: width - w, y: 0, width: w, height: w),
+                      cursor: InlineResizeCursor.cursor(for: [.right, .top]))
+        addCursorRect(CGRect(x: 0, y: height - w, width: w, height: w),
+                      cursor: InlineResizeCursor.cursor(for: [.left, .bottom]))
+        addCursorRect(CGRect(x: width - w, y: height - w, width: w, height: w),
+                      cursor: InlineResizeCursor.cursor(for: [.right, .bottom]))
     }
 
     override func layout() {
         super.layout()
+        window?.invalidateCursorRects(for: self)
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
         window?.invalidateCursorRects(for: self)
     }
 
@@ -3044,23 +3198,10 @@ private final class RegionMoveBorderView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         guard let controller else { return }
-        dragStart = NSEvent.mouseLocation
-        controller.beginInlineRegionMove()
-        NSCursor.closedHand.set()
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        guard let controller, let start = dragStart else { return }
-        let now = NSEvent.mouseLocation
-        controller.moveInlineRegion(by: CGSize(width: now.x - start.x,
-                                               height: now.y - start.y))
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        guard let controller else { return }
-        dragStart = nil
-        controller.endInlineRegionMove()
-        let local = convert(event.locationInWindow, from: nil)
-        (rimContains(local) ? NSCursor.openHand : NSCursor.arrow).set()
+        let start = NSEvent.mouseLocation
+        let edges = controller.inlineResizeEdges(at: start)
+        guard !edges.isEmpty,
+              controller.beginInlineRegionResize(edges: edges, at: start) else { return }
+        InlineResizeCursor.cursor(for: edges).set()
     }
 }
