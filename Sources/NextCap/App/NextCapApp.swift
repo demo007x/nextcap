@@ -281,6 +281,9 @@ private extension View {
 }
 
 extension GlobalShortcut {
+    /// AppKit 用 0xF704–0xF717 表示 F1–F20 的键帽：功能键统一按 0xF703 加序号。
+    private static let functionKeyUnicodeBase: UInt32 = 0xF703
+
     /// The form a menu key equivalent can carry. Keys without a printable cap
     /// are left off rather than guessed at: a wrong hint is worse than none.
     var menuKeyEquivalent: KeyEquivalent? {
@@ -300,11 +303,22 @@ extension GlobalShortcut {
         case "⇞": return .pageUp
         case "⇟": return .pageDown
         default:
-            guard let label = keyCaps.last?.lowercased(),
-                  label.count == 1, let character = label.first
-            else { return nil }
+            guard let raw = keyCaps.last else { return nil }
+            if let functionKey = Self.functionKeyEquivalent(raw) { return functionKey }
+            let label = raw.lowercased()
+            guard label.count == 1, let character = label.first else { return nil }
             return KeyEquivalent(character)
         }
+    }
+
+    /// F1–F20 没有 KeyEquivalent 静态成员，但 NSMenuItem 会把对应的 AppKit
+    /// 功能键 Unicode 字符画成「F1」这样的键帽；漏掉它们菜单就不显示组合键。
+    private static func functionKeyEquivalent(_ label: String) -> KeyEquivalent? {
+        guard label.hasPrefix("F"), let number = Int(label.dropFirst()),
+              (1...20).contains(number),
+              let scalar = UnicodeScalar(functionKeyUnicodeBase + UInt32(number))
+        else { return nil }
+        return KeyEquivalent(Character(scalar))
     }
 
     var menuEventModifiers: EventModifiers {

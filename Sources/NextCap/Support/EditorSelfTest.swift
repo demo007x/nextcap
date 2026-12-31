@@ -228,8 +228,15 @@ enum EditorSelfTest {
         check("S6b 菜单项能显示重复选区的组合键",
               GlobalShortcut.screenshotRepeatRegionDefault.menuKeyEquivalent == KeyEquivalent("r"))
         check("S6c 无字符映射的按键不产生错误菜单提示",
-              GlobalShortcut(keyCode: Int64(kVK_F1), modifiers: [.control])
+              GlobalShortcut(keyCode: 0xFFFF, modifiers: [.control])
                   .menuKeyEquivalent == nil)
+        let f1 = GlobalShortcut(keyCode: Int64(kVK_F1), modifiers: [])
+        let f12 = GlobalShortcut(keyCode: Int64(kVK_F12), modifiers: [.control])
+        check("S6d 菜单项能显示功能键 F1–F20 组合",
+              f1.menuKeyEquivalent == KeyEquivalent(Character(UnicodeScalar(0xF704)!))
+                  && f1.menuEventModifiers == []
+                  && f12.menuKeyEquivalent == KeyEquivalent(Character(UnicodeScalar(0xF70F)!))
+                  && f12.menuEventModifiers == [.control])
         check("S7 菜单项能显示整屏/最新/剪贴板的组合键",
               GlobalShortcut.screenshotFullScreenDefault.menuKeyEquivalent == KeyEquivalent("3")
                   && GlobalShortcut.screenshotLastCaptureDefault.menuKeyEquivalent == KeyEquivalent("e")
