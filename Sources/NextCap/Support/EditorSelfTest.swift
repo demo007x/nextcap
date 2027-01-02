@@ -12,6 +12,7 @@ import Carbon.HIToolbox
 import CoreGraphics
 import Foundation
 import ImageIO
+import ScreenCaptureKit
 import SwiftUI
 
 @MainActor
@@ -105,6 +106,7 @@ enum EditorSelfTest {
         testWindowRules()
         testWindowHoverPunch()
         testWindowRecordCrop()
+        testScreenshotShadowConfiguration()
         testClickHighlightOptions()
         testRecorderGIF()
         testRecorderPlayhead()
@@ -1345,6 +1347,27 @@ enum EditorSelfTest {
                 window: CGRect(x: 2400, y: 100, width: 800, height: 600), display: screen)
               && !RecorderSupport.windowFitsDisplay(
                 window: CGRect(x: -50, y: 100, width: 800, height: 600), display: screen))
+    }
+
+    /// macOS 26 的 SCScreenshotConfiguration 默认忽略窗口阴影；显示风格截图必须
+    /// 显式关闭，否则透明悬浮白卡等依赖原生阴影的窗口会在白底上丢失轮廓。
+    private static func testScreenshotShadowConfiguration() {
+        if #available(macOS 26.0, *) {
+            let rect = CGRect(x: 12, y: 34, width: 320, height: 200)
+            let config = ScreenshotCaptureEngine.displayScreenshotConfiguration(
+                width: 640, height: 400, showsCursor: true, sourceRect: rect)
+            check("SH1 显示截图配置显式保留窗口原生阴影",
+                  !config.ignoreShadows
+                      && config.width == 640 && config.height == 400
+                      && config.showsCursor
+                      && config.sourceRect == rect
+                      && !config.ignoreClipping
+                      && config.includeChildWindows)
+            let minimal = ScreenshotCaptureEngine.displayScreenshotConfiguration(
+                width: 0, height: 0, showsCursor: false, sourceRect: nil)
+            check("SH2 显示截图配置尺寸下限与光标开关",
+                  minimal.width == 1 && minimal.height == 1 && !minimal.showsCursor)
+        }
     }
 
     /// 点击特效的选项：样式与颜色枚举齐全，默认值已注册（不读用户当前选择）。

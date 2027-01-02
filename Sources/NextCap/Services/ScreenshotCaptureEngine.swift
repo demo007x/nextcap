@@ -49,16 +49,24 @@ enum ScreenshotCaptureEngine {
     /// shareable windows for every frame adds latency and loses page overlap.
     final class RegionCapture: @unchecked Sendable {
         private let filter: SCContentFilter
-        private let configuration: SCStreamConfiguration
+        private let width: Int
+        private let height: Int
+        private let showsCursor: Bool
+        private let sourceRect: CGRect
 
-        init(filter: SCContentFilter, configuration: SCStreamConfiguration) {
+        init(filter: SCContentFilter, width: Int, height: Int,
+             showsCursor: Bool, sourceRect: CGRect) {
             self.filter = filter
-            self.configuration = configuration
+            self.width = width
+            self.height = height
+            self.showsCursor = showsCursor
+            self.sourceRect = sourceRect
         }
 
         func image() async -> CGImage? {
-            try? await SCScreenshotManager.captureImage(contentFilter: filter,
-                                                       configuration: configuration)
+            await ScreenshotCaptureEngine.captureDisplayScreenshot(
+                filter: filter, width: width, height: height,
+                showsCursor: showsCursor, sourceRect: sourceRect)
         }
     }
 
@@ -85,16 +93,15 @@ enum ScreenshotCaptureEngine {
                                             protectedWindowIDs: protectedWindowIDs,
                                             keepsIslandOut: keepsIslandOut)
         let filter = SCContentFilter(display: display, excludingWindows: ownWindows)
-        let configuration = SCStreamConfiguration()
-        configuration.sourceRect = CGRect(x: clamped.minX / scale,
-                                          y: clamped.minY / scale,
-                                          width: clamped.width / scale,
-                                          height: clamped.height / scale)
-        configuration.width = max(1, Int(clamped.width))
-        configuration.height = max(1, Int(clamped.height))
-        configuration.showsCursor = includePointer
-        configuration.colorSpaceName = CGColorSpace.sRGB
-        return RegionCapture(filter: filter, configuration: configuration)
+        let sourceRect = CGRect(x: clamped.minX / scale,
+                                y: clamped.minY / scale,
+                                width: clamped.width / scale,
+                                height: clamped.height / scale)
+        return RegionCapture(filter: filter,
+                             width: max(1, Int(clamped.width)),
+                             height: max(1, Int(clamped.height)),
+                             showsCursor: includePointer,
+                             sourceRect: sourceRect)
     }
 
     /// Captures every given screen, keyed by display id. Screens that fail
@@ -148,18 +155,55 @@ enum ScreenshotCaptureEngine {
         return content.windows.filter { excludedIDs.contains($0.windowID) }
     }
 
+    /// 显示风格截图的统一入口。macOS 26 起走 `SCScreenshotConfiguration`：它的
+    /// `ignoreShadows` 默认是 true，会丢掉 WindowServer 合成的窗口原生阴影（透明
+    /// 悬浮白卡在白底上只剩图标），必须显式关闭；旧系统沿用 `SCStreamConfiguration`。
+    /// 单窗口独立捕获不走这里：新接口带阴影时会把窗口与阴影一起缩进请求尺寸，窗口
+    /// 内容不再 1:1，窗口捕获仍走旧配置。
+    @available(macOS 26.0, *)
+    static func displayScreenshotConfiguration(width: Int, height: Int,
+                                               showsCursor: Bool,
+                                               sourceRect: CGRect?) -> SCScreenshotConfiguration {
+        let configuration = SCScreenshotConfiguration()
+        configuration.width = max(1, width)
+        configuration.height = max(1, height)
+        configuration.showsCursor = showsCursor
+        configuration.ignoreShadows = false
+        if let sourceRect { configuration.sourceRect = sourceRect }
+        return configuration
+    }
+
+    private static func captureDisplayScreenshot(filter: SCContentFilter,
+                                                 width: Int, height: Int,
+                                                 showsCursor: Bool,
+                                                 sourceRect: CGRect? = nil) async -> CGImage? {
+        if #available(macOS 26.0, *) {
+            let configuration = displayScreenshotConfiguration(
+                width: width, height: height, showsCursor: showsCursor, sourceRect: sourceRect)
+            guard let output = try? await SCScreenshotManager.captureScreenshot(
+                contentFilter: filter, configuration: configuration) else { return nil }
+            return output.sdrImage
+        }
+        let configuration = SCStreamConfiguration()
+        configuration.width = max(1, width)
+        configuration.height = max(1, height)
+        configuration.showsCursor = showsCursor
+        if let sourceRect { configuration.sourceRect = sourceRect }
+        configuration.colorSpaceName = CGColorSpace.sRGB
+        return try? await SCScreenshotManager.captureImage(contentFilter: filter,
+                                                           configuration: configuration)
+    }
+
     private static func captureDisplay(_ display: SCDisplay,
                                        scale: CGFloat,
                                        excluding ownWindows: [SCWindow],
                                        includePointer: Bool) async -> CGImage? {
         let filter = SCContentFilter(display: display, excludingWindows: ownWindows)
-        let configuration = SCStreamConfiguration()
-        configuration.width = max(1, Int((CGFloat(display.width) * scale).rounded()))
-        configuration.height = max(1, Int((CGFloat(display.height) * scale).rounded()))
-        configuration.showsCursor = includePointer
-        configuration.colorSpaceName = CGColorSpace.sRGB
-        return try? await SCScreenshotManager.captureImage(contentFilter: filter,
-                                                           configuration: configuration)
+        return await captureDisplayScreenshot(
+            filter: filter,
+            width: max(1, Int((CGFloat(display.width) * scale).rounded())),
+            height: max(1, Int((CGFloat(display.height) * scale).rounded())),
+            showsCursor: includePointer)
     }
 
     /// The window's own buffer via the window server (same capture the
@@ -362,8 +406,11 @@ enum ScreenshotCaptureEngine {
               let mainScreen = NSScreen.screens.first
         else { return nil }
         let filter = SCContentFilter(display: display, including: windows)
-        let configuration = SCStreamConfiguration()
         let pixelScale = CGFloat(filter.pointPixelScale)
+        // macOS 26 的新截图配置在 display:including: 过滤器下会把被包含的窗口
+        // 连同阴影打包画到原点（并带阴影留白），按窗口坐标裁切会错位；这里必须
+        // 保留旧配置的 1:1 屏幕坐标，显示风格的新配置只用于 display:excluding: 路径。
+        let configuration = SCStreamConfiguration()
         configuration.width = max(1, Int((CGFloat(display.width) * pixelScale).rounded()))
         configuration.height = max(1, Int((CGFloat(display.height) * pixelScale).rounded()))
         configuration.showsCursor = false

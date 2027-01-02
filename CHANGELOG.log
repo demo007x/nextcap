@@ -1,3 +1,10 @@
+## v0.1.8
+Release Date: 2027-01-02
+
+### Fixed
+
+- Screenshots now preserve native macOS window shadows, so translucent floating controls and white cards keep their outline and shadow instead of blending into light backgrounds
+
 ## v0.1.7
 Release Date: 2026-12-31
 
